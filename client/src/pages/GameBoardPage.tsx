@@ -655,10 +655,13 @@ export function GameBoardPage({
                 <Home className="w-4 h-4 text-antique-gold" />
                 홈으로
               </button>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#e7c768]/80 bg-gradient-to-b from-[#d8ad37] to-[#b58716] text-[#1e1712] font-serif font-bold text-xs sm:text-sm tracking-wide shadow-[inset_0_1px_0_rgba(255,248,220,0.55),0_2px_6px_rgba(0,0,0,0.28)] tabular-nums shrink-0">
-                <span>{roomState.currentRound}라운드</span>
-                <span className="opacity-55 font-sans font-semibold">/</span>
-                <span className="opacity-80">{roomState.totalRounds}</span>
+              <span className="inline-flex h-10 items-center gap-1.5 px-3.5 rounded-md border border-[#e3c46a]/60 bg-gradient-to-b from-[#d8b347] to-[#a9811d] text-ink shadow-inner shrink-0">
+                <span className="text-[11px] font-bold tracking-wider text-ink/75">라운드</span>
+                <span className="font-serif text-base font-extrabold tabular-nums leading-none">
+                  {roomState.currentRound}
+                  <span className="mx-1 font-normal text-ink/55">/</span>
+                  {roomState.totalRounds}
+                </span>
               </span>
               {isReading && (
                 <span className="text-xs sm:text-sm text-[#f5d57a] font-bold flex items-center gap-1.5">

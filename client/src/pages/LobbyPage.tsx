@@ -15,6 +15,7 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
   ROOM_SETTING_OPTIONS,
+  type AiReliability,
   type CaseSourceMode,
   type CoinPolicy,
   type DifficultyPool,
@@ -52,6 +53,12 @@ const CASE_SOURCE_META: Record<CaseSourceMode, { label: string; description: str
     label: '저장된 사건 팩',
     description: 'DB 및 기본 20개 검증 사건에서 랜덤 출제',
   },
+};
+
+const AI_RELIABILITY_LABELS: Record<AiReliability, string> = {
+  100: '100% 정직',
+  85: '85% 의심',
+  70: '70% 혼돈',
 };
 
 export function LobbyPage({
@@ -348,6 +355,27 @@ export function LobbyPage({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* AI Reliability */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">AI 신뢰도</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.aiReliabilities.map((rel) => (
+                    <button
+                      key={rel}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ aiReliability: rel })}
+                      className={settingChipClass(settings.aiReliability === rel, isHost)}
+                    >
+                      {AI_RELIABILITY_LABELS[rel]}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-ink/60 mt-1.5 leading-snug">
+                  공용 질문에만 적용됩니다. 비밀 질문(코인 1개)은 항상 100% 진실입니다.
+                </p>
               </div>
             </div>
 

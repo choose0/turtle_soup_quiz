@@ -12,6 +12,7 @@ export type Verdict = 'YES' | 'NO' | 'IRRELEVANT' | 'INVALID';
 
 export type CoinPolicy = 'PER_ROUND_1' | 'PER_ROUND_2' | 'PER_GAME_2';
 export type CaseSourceMode = 'hybrid' | 'pool';
+export type AiReliability = 100 | 85 | 70;
 
 export type GamePhase =
   | 'LOBBY'
@@ -46,6 +47,7 @@ export const ROOM_SETTING_OPTIONS = {
   coinPolicies: ['PER_ROUND_1', 'PER_ROUND_2', 'PER_GAME_2'] as const,
   difficultyPools: ['ALL', 'EASY', 'NORMAL', 'HARD'] as const,
   caseSourceModes: ['hybrid', 'pool'] as const,
+  aiReliabilities: [100, 85, 70] as const,
 };
 
 export const SPECTATOR_REACTIONS = [
@@ -66,6 +68,7 @@ export interface RoomSettings {
   coinPolicy: CoinPolicy;
   difficultyPool: DifficultyPool;
   caseSourceMode: CaseSourceMode;
+  aiReliability: AiReliability;
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
@@ -75,6 +78,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   coinPolicy: 'PER_ROUND_1',
   difficultyPool: 'ALL',
   caseSourceMode: 'hybrid',
+  aiReliability: 100,
 };
 
 // --- Case Data Types ---
@@ -216,6 +220,14 @@ export interface RoundPlayerSummary {
   totalScore: number;
 }
 
+export interface LieDisclosureEntry {
+  id: string;
+  playerNickname: string;
+  question: string;
+  shownVerdict: 'YES' | 'NO';
+  actualVerdict: 'YES' | 'NO';
+}
+
 export interface RoundEndPayload {
   round: number;
   totalRounds: number;
@@ -231,6 +243,8 @@ export interface RoundEndPayload {
     requiredTruthPoints: string[];
   };
   summaries: RoundPlayerSummary[];
+  aiReliability: AiReliability;
+  liesDisclosed: LieDisclosureEntry[];
 }
 
 export interface GameRankingEntry {

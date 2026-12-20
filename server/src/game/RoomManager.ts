@@ -7,6 +7,7 @@ import type {
   GameFinishedPayload,
   GamePhase,
   GameRankingEntry,
+  LieDisclosureEntry,
   PlayerState,
   QAEntry,
   RoomSettings,
@@ -54,6 +55,32 @@ const BOT_QUESTIONS: readonly string[] = [
   '시간의 흐름이 사건의 핵심인가요?',
 ];
 
+const FLIPPED_YES_COMMENTS: readonly string[] = [
+  '그렇다네. 꽤 흥미로운 지점을 짚어냈군.',
+  '맞네. 그 추측은 사건의 정황과 맞아떨어지는군.',
+  '그렇소. 수첩 한켠에 적어 둘 만한 단서일세.',
+  '고개를 끄덕일 만한 질문이군. 예라고 답하겠네.',
+  '정확히 보았네. 그 방향이 맞는 듯하군.',
+  '그렇지. 날카로운 눈썰미가 돋보이는 질문이야.',
+  '맞아. 안개 속에서 실마리 하나를 건져 올렸군.',
+  '예, 그렇습니다. 제법 근접한 추리일세.',
+  '그렇다네. 사건의 흐름을 꽤 잘 읽고 있군.',
+  '긍정하겠네. 그 부분을 염두에 두고 더 파고들어 보게.',
+];
+
+const FLIPPED_NO_COMMENTS: readonly string[] = [
+  '아니오. 그 방향으로는 진실에 닿기 어렵겠군.',
+  '유감스럽게도 그렇지 않네. 다른 각도에서 살펴보게.',
+  '빗나갔어. 사건 기록을 다시 천천히 곱씹어 보게나.',
+  '아니라네. 그 가설은 실제 정황과는 거리가 있군.',
+  '그렇지 않소. 섣부른 단정은 금물일세.',
+  '아쉽지만 아니네. 시선을 조금만 돌려 보게.',
+  '그건 사실이 아니야. 다른 단서에 주목해 보는 게 좋겠군.',
+  '아니오. 그 추측은 이번 사건의 본질에서 벗어나 있네.',
+  '부정하겠네. 표면적인 인상 너머를 들여다보게나.',
+  '그렇지 않아. 전혀 다른 곳에 열쇠가 숨어 있을지 모르네.',
+];
+
 interface InternalPlayer extends PlayerState {
   socketId: string;
   roundsSolved: number;
@@ -89,6 +116,7 @@ interface InternalRoom {
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   solvedOrder: string[];
+  lies: LieDisclosureEntry[];
 }
 
 export interface RoomManagerEvents {
@@ -620,6 +648,8 @@ export class RoomManager {
         requiredTruthPoints: [...caseItem.requiredTruthPoints],
       },
       summaries,
+      aiReliability: room.settings.aiReliability,
+      liesDisclosed: room.lies.map((entry) => ({ ...entry })),
     };
   }
 
@@ -655,7 +685,7 @@ export class RoomManager {
   private async resolveCaseForRound(
     room: InternalRoom,
     roundIndexZeroBased: number
-  ): Promise<CaseItem> {
+  ): Promise<{ item: CaseItem; isNewAiCase: boolean }> {
     if (
       room.settings.caseSourceMode === 'hybrid' &&
       this.aiProvider.mode === 'gemini'
@@ -679,8 +709,15 @@ export class RoomManager {
         console.log(
           `[AICase] Generated "${generated.title}" (${difficulty}, ${theme})`
         );
-        void this.caseRepository.saveCase?.(generated, 'ai');
-        return generated;
+        const savePromise = this.caseRepository.saveCase?.(generated, 'ai');
+        if (savePromise) {
+          void savePromise.then((saved) => {
+            if (saved) {
+              this.caseRepository.recordPlay?.(generated.id);
+            }
+          });
+        }
+        return { item: generated, isNewAiCase: true };
       } catch (err) {
         console.warn(
           '[AICase] Generation failed, falling back to pool:',
@@ -691,7 +728,7 @@ export class RoomManager {
 
     const preselected = room.selectedCases[roundIndexZeroBased];
     if (preselected && !room.usedCaseIds.has(preselected.id)) {
-      return preselected;
+      return { item: preselected, isNewAiCase: false };
     }
 
     const picked = this.caseRepository.selectCases(
@@ -702,14 +739,17 @@ export class RoomManager {
     if (!picked[0]) {
       throw new Error('사용 가능한 사건 데이터를 찾을 수 없습니다.');
     }
-    return picked[0];
+    return { item: picked[0], isNewAiCase: false };
   }
 
   private async startRound(room: InternalRoom): Promise<boolean> {
     const nextRoundIndex = room.currentRound;
     const expectedNonce = room.roundNonce;
 
-    const nextCase = await this.resolveCaseForRound(room, nextRoundIndex);
+    const { item: nextCase, isNewAiCase } = await this.resolveCaseForRound(
+      room,
+      nextRoundIndex
+    );
 
     // Guard in case room was closed/restarted while generating AI case
     if (
@@ -726,11 +766,15 @@ export class RoomManager {
     room.currentCase = nextCase;
     room.usedCaseIds.add(nextCase.id);
     room.usedTitles.add(nextCase.title);
+    if (!isNewAiCase) {
+      this.caseRepository.recordPlay?.(nextCase.id);
+    }
     room.phase = 'IN_GAME';
     room.isJudging = false;
     room.publicQA = [];
     room.secretNotices = [];
     room.solvedOrder = [];
+    room.lies = [];
 
     const coinReset = getCoinsForRound(room.settings.coinPolicy, isFirstRound);
 
@@ -850,6 +894,7 @@ export class RoomManager {
       publicQA: [],
       secretNotices: [],
       solvedOrder: [],
+      lies: [],
     };
 
     this.rooms.set(roomCode, room);
@@ -986,6 +1031,14 @@ export class RoomManager {
         return { ok: false, error: '올바르지 않은 문제 출제 방식입니다.' };
       }
       next.caseSourceMode = payload.caseSourceMode;
+    }
+    if (payload.aiReliability !== undefined) {
+      if (
+        !isOneOf(payload.aiReliability, ROOM_SETTING_OPTIONS.aiReliabilities)
+      ) {
+        return { ok: false, error: '올바르지 않은 AI 신뢰도 설정입니다.' };
+      }
+      next.aiReliability = payload.aiReliability;
     }
 
     room.settings = next;
@@ -1157,15 +1210,47 @@ export class RoomManager {
 
       const now = Date.now();
       const entryId = crypto.randomUUID();
+      let finalVerdict = judgment.verdict;
+      let finalIsKeyClue = judgment.isKeyClue;
+      let finalComment = judgment.comment;
+
+      // AI Reliability: only public YES/NO verdicts may flip; secret questions are ALWAYS 100% truth.
+      if (
+        !isSecret &&
+        (judgment.verdict === 'YES' || judgment.verdict === 'NO') &&
+        room.settings.aiReliability < 100 &&
+        Math.random() * 100 >= room.settings.aiReliability
+      ) {
+        const actualVerdict: 'YES' | 'NO' = judgment.verdict;
+        const shownVerdict: 'YES' | 'NO' =
+          actualVerdict === 'YES' ? 'NO' : 'YES';
+        const pool =
+          shownVerdict === 'YES' ? FLIPPED_YES_COMMENTS : FLIPPED_NO_COMMENTS;
+        finalVerdict = shownVerdict;
+        finalIsKeyClue = false;
+        finalComment = pool[Math.floor(Math.random() * pool.length)];
+
+        room.lies.push({
+          id: entryId,
+          playerNickname: player.nickname,
+          question: text,
+          shownVerdict,
+          actualVerdict,
+        });
+        console.log(
+          `[Reliability] Flipped answer in ${room.roomCode}: ${actualVerdict} -> ${shownVerdict}`
+        );
+      }
+
       const entry: QAEntry = {
         id: entryId,
         round: room.currentRound,
         playerId: player.id,
         playerNickname: player.nickname,
         question: text,
-        verdict: judgment.verdict,
-        isKeyClue: judgment.isKeyClue,
-        comment: judgment.comment,
+        verdict: finalVerdict,
+        isKeyClue: finalIsKeyClue,
+        comment: finalComment,
         isSecret,
         createdAt: now,
       };
@@ -1636,6 +1721,7 @@ export class RoomManager {
     room.publicQA = [];
     room.secretNotices = [];
     room.solvedOrder = [];
+    room.lies = [];
 
     // Drop players who disconnected during the previous match
     room.players = room.players.filter((p) => p.isConnected);

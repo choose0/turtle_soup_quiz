@@ -28,6 +28,7 @@ export interface CaseRepository {
     item: CaseItem,
     source: 'curated' | 'ai' | 'custom'
   ): Promise<boolean>;
+  recordPlay?(id: string): void;
 }
 
 /**

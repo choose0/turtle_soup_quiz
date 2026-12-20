@@ -21,6 +21,7 @@ interface SupabaseCaseRow {
   truth_text?: unknown;
   required_truth_points?: unknown;
   faq_guidelines?: unknown;
+  play_count?: unknown;
 }
 
 function shuffleArray<T>(items: T[]): T[] {
@@ -49,7 +50,9 @@ function parseStringArray(raw: unknown): string[] | null {
   return null;
 }
 
-function mapRowToCaseItem(raw: unknown): CaseItem | null {
+function mapRowToEntry(
+  raw: unknown
+): { item: CaseItem; playCount: number } | null {
   if (!raw || typeof raw !== 'object') return null;
   const row = raw as SupabaseCaseRow;
   const difficulty = row.difficulty;
@@ -72,16 +75,26 @@ function mapRowToCaseItem(raw: unknown): CaseItem | null {
     return null;
   }
 
+  const playCount =
+    typeof row.play_count === 'number' &&
+    Number.isFinite(row.play_count) &&
+    row.play_count >= 0
+      ? Math.floor(row.play_count)
+      : 0;
+
   return {
-    id: row.id,
-    title: row.title,
-    difficulty: difficulty as Difficulty,
-    basePoints: row.base_points,
-    theme: typeof row.theme === 'string' ? row.theme : '미스터리',
-    problemText: row.problem_text,
-    truthText: row.truth_text,
-    requiredTruthPoints,
-    faqGuidelines,
+    item: {
+      id: row.id,
+      title: row.title,
+      difficulty: difficulty as Difficulty,
+      basePoints: row.base_points,
+      theme: typeof row.theme === 'string' ? row.theme : '미스터리',
+      problemText: row.problem_text,
+      truthText: row.truth_text,
+      requiredTruthPoints,
+      faqGuidelines,
+    },
+    playCount,
   };
 }
 
@@ -92,6 +105,7 @@ function mapRowToCaseItem(raw: unknown): CaseItem | null {
 export class SupabaseCaseRepository implements CaseRepository {
   private cases: CaseItem[] = [];
   private byId = new Map<string, CaseItem>();
+  private playCounts = new Map<string, number>();
   private source: CaseSource = 'local-json';
 
   constructor(
@@ -99,9 +113,34 @@ export class SupabaseCaseRepository implements CaseRepository {
     private readonly serviceRoleKey: string
   ) {}
 
-  private populateCache(items: CaseItem[]): void {
-    this.cases = [...items];
+  private populateCache(
+    entries: Array<{ item: CaseItem; playCount: number }>
+  ): void {
+    this.cases = entries.map((e) => e.item);
     this.byId = new Map(this.cases.map((item) => [item.id, item]));
+    this.playCounts = new Map(entries.map((e) => [e.item.id, e.playCount]));
+  }
+
+  private sortByPlayCountWithShuffle(items: CaseItem[]): CaseItem[] {
+    // Group by playCount so cases with fewer plays come first,
+    // while shuffling within the same playCount tier for variety.
+    const buckets = new Map<number, CaseItem[]>();
+    for (const item of items) {
+      const count = this.playCounts.get(item.id) ?? 0;
+      let bucket = buckets.get(count);
+      if (!bucket) {
+        bucket = [];
+        buckets.set(count, bucket);
+      }
+      bucket.push(item);
+    }
+
+    const sortedCounts = Array.from(buckets.keys()).sort((a, b) => a - b);
+    const result: CaseItem[] = [];
+    for (const count of sortedCounts) {
+      result.push(...shuffleArray(buckets.get(count)!));
+    }
+    return result;
   }
 
   private fallbackToLocal(reason: string): CaseSource {
@@ -109,7 +148,9 @@ export class SupabaseCaseRepository implements CaseRepository {
       `[Cases] Supabase load failed (${reason}). Falling back to local cases.json.`
     );
     const localRepo = new JsonCaseRepository();
-    this.populateCache(localRepo.getAll());
+    this.populateCache(
+      localRepo.getAll().map((item) => ({ item, playCount: 0 }))
+    );
     this.source = 'local-json';
     return this.source;
   }
@@ -144,18 +185,21 @@ export class SupabaseCaseRepository implements CaseRepository {
         return this.fallbackToLocal('unexpected non-array response');
       }
 
-      const validCases = raw
-        .map((row) => mapRowToCaseItem(row))
-        .filter((item): item is CaseItem => item !== null);
+      const validEntries = raw
+        .map((row) => mapRowToEntry(row))
+        .filter(
+          (entry): entry is { item: CaseItem; playCount: number } =>
+            entry !== null
+        );
 
-      if (validCases.length === 0) {
+      if (validEntries.length === 0) {
         return this.fallbackToLocal('cases table returned 0 valid rows');
       }
 
-      this.populateCache(validCases);
+      this.populateCache(validEntries);
       this.source = 'supabase';
       console.log(
-        `[Cases] Loaded ${validCases.length} cases from Supabase (${this.supabaseUrl}).`
+        `[Cases] Loaded ${validEntries.length} cases from Supabase (${this.supabaseUrl}).`
       );
       return this.source;
     } catch (err) {
@@ -207,6 +251,7 @@ export class SupabaseCaseRepository implements CaseRepository {
       if (!this.byId.has(item.id)) {
         this.cases.push(item);
         this.byId.set(item.id, item);
+        this.playCounts.set(item.id, 0);
       }
       return true;
     } catch (err) {
@@ -216,6 +261,47 @@ export class SupabaseCaseRepository implements CaseRepository {
       );
       return false;
     }
+  }
+
+  public recordPlay(id: string): void {
+    // Optimistically update local cache so subsequent selections immediately
+    // deprioritize this case even before the async RPC finishes.
+    const nextLocal = (this.playCounts.get(id) ?? 0) + 1;
+    this.playCounts.set(id, nextLocal);
+
+    if (this.source !== 'supabase' || !this.supabaseUrl || !this.serviceRoleKey) {
+      return;
+    }
+
+    const endpoint = `${this.supabaseUrl}/rest/v1/rpc/increment_case_play_count`;
+    void fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        apikey: this.serviceRoleKey,
+        Authorization: `Bearer ${this.serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ target_id: id }),
+      signal: AbortSignal.timeout(6000),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          console.warn(
+            `[Cases] recordPlay failed for ${id}: HTTP ${response.status}`
+          );
+          return;
+        }
+        const serverCount: unknown = await response.json();
+        if (typeof serverCount === 'number' && Number.isFinite(serverCount)) {
+          this.playCounts.set(id, Math.max(0, Math.floor(serverCount)));
+        }
+      })
+      .catch((err) => {
+        console.warn(
+          `[Cases] recordPlay error for ${id}:`,
+          err instanceof Error ? err.message : String(err)
+        );
+      });
   }
 
   getAll(): CaseItem[] {
@@ -247,14 +333,14 @@ export class SupabaseCaseRepository implements CaseRepository {
     const poolCases = this.getByPool(pool);
     const sourcePool = poolCases.length > 0 ? poolCases : this.getAll();
 
-    const fresh = shuffleArray(
+    const fresh = this.sortByPlayCountWithShuffle(
       sourcePool.filter((item) => !excluded.has(item.id))
     );
     const selected: CaseItem[] = fresh.slice(0, safeCount);
 
     if (selected.length < safeCount) {
       const usedIds = new Set(selected.map((c) => c.id));
-      const samePoolRemainder = shuffleArray(
+      const samePoolRemainder = this.sortByPlayCountWithShuffle(
         sourcePool.filter((item) => !usedIds.has(item.id))
       );
       for (const item of samePoolRemainder) {
@@ -266,7 +352,7 @@ export class SupabaseCaseRepository implements CaseRepository {
 
     if (selected.length < safeCount) {
       const usedIds = new Set(selected.map((c) => c.id));
-      const globalRemainder = shuffleArray(
+      const globalRemainder = this.sortByPlayCountWithShuffle(
         this.cases.filter((item) => !usedIds.has(item.id))
       );
       for (const item of globalRemainder) {

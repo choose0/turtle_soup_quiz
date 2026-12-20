@@ -187,7 +187,7 @@ export function LandingPage({
       </div>
 
       {/* Main Dossier Card */}
-      <main className="relative z-10 w-full max-w-lg parchment-panel dossier-frame rounded-lg p-7 md:p-10 animate-fade-up">
+      <main className="relative z-10 w-full max-w-lg parchment-panel rounded-lg p-7 md:p-10 animate-fade-up">
         {/* Wax Seal Emblem */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-16 h-16 rounded-full wax-seal flex items-center justify-center mb-4 border-2 border-antique-gold/50">

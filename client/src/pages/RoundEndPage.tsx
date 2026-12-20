@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   CheckCircle2,
@@ -201,6 +202,68 @@ export function RoundEndPage({
             </table>
           </div>
         </section>
+
+        {/* Lie Disclosure Card (shown only when aiReliability < 100) */}
+        {roundEnd.aiReliability < 100 && (
+          <section className="parchment-panel rounded-lg p-5 md:p-6 border-burgundy/45 animate-fade-up">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-serif text-lg font-bold text-ink flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-burgundy" />
+                사회자의 거짓말 기록
+                <span className="text-xs font-sans font-bold px-2.5 py-0.5 rounded-full bg-burgundy/15 text-burgundy tabular-nums">
+                  {roundEnd.liesDisclosed.length}건
+                </span>
+              </h2>
+              <span className="text-xs font-medium text-ink/65">
+                AI 신뢰도 {roundEnd.aiReliability}%
+              </span>
+            </div>
+
+            <div className="brass-divider mb-4" />
+
+            {roundEnd.liesDisclosed.length === 0 ? (
+              <p className="text-sm sm:text-base font-serif text-ink/80 bg-[#f8f3e5] rounded-md border border-antique-gold/40 px-4 py-3.5">
+                이번 라운드에서 사회자는 모든 질문에 진실만을 말했습니다.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {roundEnd.liesDisclosed.map((lie) => {
+                  const shownLabel = lie.shownVerdict === 'YES' ? '예 (YES)' : '아니오 (NO)';
+                  const actualLabel = lie.actualVerdict === 'YES' ? '예 (YES)' : '아니오 (NO)';
+                  return (
+                    <li
+                      key={lie.id}
+                      className="rounded-md bg-[#fdf6f4] border border-burgundy/35 p-4 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs font-bold text-ink/75">
+                            {lie.playerNickname} 탐정의 질문
+                          </span>
+                          <p className="text-base font-bold text-ink mt-0.5 break-words">
+                            Q. {lie.question}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-sm border-2 border-double border-burgundy text-burgundy bg-burgundy/10 font-serif font-bold text-xs tracking-wider -rotate-3 shrink-0 select-none">
+                          거짓
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-burgundy/15 text-xs sm:text-sm">
+                        <span className="px-2.5 py-0.5 rounded bg-burgundy/15 text-burgundy font-semibold">
+                          공개된 답: {shownLabel}
+                        </span>
+                        <span className="text-ink/50 font-bold">→</span>
+                        <span className="px-2.5 py-0.5 rounded bg-forest-green/15 text-forest-green font-bold">
+                          실제 진실: {actualLabel}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
 
         {/* Action Button */}
         <div className="flex justify-center pt-1 pb-6">
