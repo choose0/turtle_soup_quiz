@@ -13,6 +13,7 @@ import type {
   SocketResponse,
   SpectatorReactionId,
   SpectatorReactionPayload,
+  Verdict,
 } from '@shared/types';
 
 export interface TruthRevealPayload {
@@ -450,6 +451,45 @@ export function useGameSocket() {
     [showError]
   );
 
+  const enableHostJudge = useCallback(
+    () =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('round:enableHostJudge', (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
+  const judgeQuestionManual = useCallback(
+    (verdict: Verdict, isKeyClue: boolean, comment?: string) =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('round:judgeQuestionManual', { verdict, isKeyClue, comment }, (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
+  const judgeDeductionManual = useCallback(
+    (isCorrect: boolean, feedback?: string) =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('round:judgeDeductionManual', { isCorrect, feedback }, (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
   const leaveRoom = useCallback(() => {
     // Reconnect socket cleanly so server removes/cleans room membership
     const socket = socketRef.current;
@@ -503,6 +543,9 @@ export function useGameSocket() {
     passTurn,
     giveUpRound,
     revealHint,
+    enableHostJudge,
+    judgeQuestionManual,
+    judgeDeductionManual,
     leaveRoom,
   };
 }

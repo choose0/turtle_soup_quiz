@@ -10,6 +10,7 @@ import {
   FastForward,
   Feather,
   Flag,
+  Gavel,
   Home,
   Lightbulb,
   Lock,
@@ -36,6 +37,7 @@ import {
   type RoomState,
   type SecretNotice,
   type SpectatorReactionId,
+  type Verdict,
 } from '@shared/types';
 import type { TruthRevealPayload } from '../hooks/useGameSocket';
 import { useBackTrap } from '../hooks/useBackTrap';
@@ -75,6 +77,16 @@ interface GameBoardPageProps {
   onPassTurn: () => Promise<{ ok: boolean; error?: string }>;
   onGiveUpRound: () => Promise<{ ok: boolean; error?: string }>;
   onRevealHint: () => Promise<{ ok: boolean; error?: string }>;
+  onEnableHostJudge: () => Promise<{ ok: boolean; error?: string }>;
+  onJudgeQuestionManual: (
+    verdict: Verdict,
+    isKeyClue: boolean,
+    comment?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onJudgeDeductionManual: (
+    isCorrect: boolean,
+    feedback?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onLeaveRoom: () => void;
   onClearLastDeductionResult: () => void;
 }
@@ -117,6 +129,9 @@ export function GameBoardPage({
   onPassTurn,
   onGiveUpRound,
   onRevealHint,
+  onEnableHostJudge,
+  onJudgeQuestionManual,
+  onJudgeDeductionManual,
   onLeaveRoom,
   onClearLastDeductionResult,
 }: GameBoardPageProps) {
@@ -131,6 +146,9 @@ export function GameBoardPage({
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
+  const [manualComment, setManualComment] = useState('');
+  const [manualKeyClue, setManualKeyClue] = useState(false);
+  const [manualSubmitting, setManualSubmitting] = useState(false);
 
   useBackTrap(mobilePlayersOpen, 'players-drawer', () => setMobilePlayersOpen(false));
   useBackTrap(deductionOpen, 'deduction-modal', () => setDeductionOpen(false));
@@ -492,15 +510,36 @@ export function GameBoardPage({
           </div>
 
           {isHost ? (
-            <button
-              type="button"
-              onClick={handleRevealTruthClick}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs sm:text-sm font-semibold border border-ink/25 bg-walnut/[0.06] text-ink/85 hover:bg-walnut/15 hover:text-ink transition shrink-0"
-              title="현재 라운드를 종료하고 진상을 공개합니다"
-            >
-              <BookOpenCheck className="w-4 h-4 text-burgundy" />
-              정답 확인
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!roomState.hostJudgeMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'AI 대신 방장이 진상을 확인하고 직접 질문/정답을 판정하시겠습니까?'
+                      )
+                    ) {
+                      void onEnableHostJudge();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs sm:text-sm font-semibold border border-antique-gold/55 bg-antique-gold/15 text-[#6e500a] hover:bg-antique-gold/25 transition shrink-0"
+                  title="AI 한도 초과 시 방장이 직접 사회자로 판정합니다"
+                >
+                  <Gavel className="w-3.5 h-3.5" />
+                  직접 판정
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRevealTruthClick}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs sm:text-sm font-semibold border border-ink/25 bg-walnut/[0.06] text-ink/85 hover:bg-walnut/15 hover:text-ink transition shrink-0"
+                title="현재 라운드를 종료하고 진상을 공개합니다"
+              >
+                <BookOpenCheck className="w-4 h-4 text-burgundy" />
+                정답 확인
+              </button>
+            </div>
           ) : me?.status === 'ACTIVE' ? (
             <button
               type="button"
@@ -635,7 +674,7 @@ export function GameBoardPage({
         /* AI Judging Spinner */
         <div className="flex items-center justify-center gap-2.5 py-2 text-base font-serif text-[#f4d478]">
           <Feather className="w-5 h-5 animate-quill" />
-          <span>사회자가 수첩을 뒤적이며 판정하는 중...</span>
+          <span>{roomState.hostJudgeMode ? '방장이 직접 판정하는 중...' : '사회자가 수첩을 뒤적이며 판정하는 중...'}</span>
         </div>
       ) : isMyTurn ? (
         /* Active Turn Question Input Bar */
@@ -724,6 +763,138 @@ export function GameBoardPage({
       )}
     </section>
   );
+
+  const renderHostJudgePanel = () => {
+    if (!isHost || !roomState.hostJudgeMode) return null;
+    const pending = roomState.pendingJudge;
+
+    if (!pending) {
+      return (
+        <div className="rounded-lg border border-antique-gold/50 bg-walnut/90 px-4 py-2.5 flex items-center gap-2 text-xs sm:text-sm text-parchment shadow-md">
+          <Gavel className="w-4 h-4 text-antique-gold shrink-0" />
+          <span>직접 사회자 모드 활성 중. 탐정의 질문 또는 진상 선언을 기다리고 있습니다.</span>
+        </div>
+      );
+    }
+
+    const submitManualQuestion = async (verdict: Verdict) => {
+      if (manualSubmitting) return;
+      setManualSubmitting(true);
+      const res = await onJudgeQuestionManual(verdict, manualKeyClue, manualComment);
+      setManualSubmitting(false);
+      if (res.ok) {
+        setManualComment('');
+        setManualKeyClue(false);
+      }
+    };
+
+    const submitManualDeduction = async (isCorrect: boolean) => {
+      if (manualSubmitting) return;
+      setManualSubmitting(true);
+      const res = await onJudgeDeductionManual(isCorrect, manualComment);
+      setManualSubmitting(false);
+      if (res.ok) {
+        setManualComment('');
+      }
+    };
+
+    return (
+      <section className="rounded-lg border-2 border-antique-gold bg-[#2B2118] p-4 sm:p-5 text-parchment shadow-xl space-y-3 animate-fade-up">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gavel className="w-5 h-5 text-antique-gold shrink-0" />
+            <span className="font-serif font-bold text-base sm:text-lg text-[#f5d57a]">
+              {pending.type === 'question' ? '질문 직접 판정' : '진상 선언 직접 판정'}
+            </span>
+          </div>
+          <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-parchment/90">
+            {pending.playerNickname}
+            {pending.isSecret ? ' (비밀 질문)' : ''}
+          </span>
+        </div>
+
+        <div className="rounded-md bg-black/35 border border-antique-gold/30 p-3.5 text-sm sm:text-base text-parchment leading-relaxed">
+          {pending.text}
+        </div>
+
+        <input
+          type="text"
+          value={manualComment}
+          onChange={(e) => setManualComment(e.target.value)}
+          placeholder="선택 사항: 짧은 코멘트 입력"
+          maxLength={180}
+          className="w-full rounded px-3 py-2 text-sm bg-parchment/95 text-ink placeholder:text-ink/45 border border-antique-gold/40 focus:outline-none focus:ring-2 focus:ring-antique-gold"
+        />
+
+        {pending.type === 'question' ? (
+          <div className="space-y-2.5">
+            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-parchment/90 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={manualKeyClue}
+                onChange={(e) => setManualKeyClue(e.target.checked)}
+                className="accent-antique-gold w-4 h-4"
+              />
+              핵심 단서로 표시 (반짝임 연출)
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                type="button"
+                disabled={manualSubmitting}
+                onClick={() => void submitManualQuestion('YES')}
+                className="py-2 rounded font-bold text-sm bg-forest-green text-parchment hover:brightness-110 transition disabled:opacity-50"
+              >
+                YES (예)
+              </button>
+              <button
+                type="button"
+                disabled={manualSubmitting}
+                onClick={() => void submitManualQuestion('NO')}
+                className="py-2 rounded font-bold text-sm bg-burgundy text-parchment hover:brightness-110 transition disabled:opacity-50"
+              >
+                NO (아니오)
+              </button>
+              <button
+                type="button"
+                disabled={manualSubmitting}
+                onClick={() => void submitManualQuestion('IRRELEVANT')}
+                className="py-2 rounded font-bold text-sm bg-slate-600 text-parchment hover:brightness-110 transition disabled:opacity-50"
+              >
+                무관
+              </button>
+              <button
+                type="button"
+                disabled={manualSubmitting}
+                onClick={() => void submitManualQuestion('INVALID')}
+                className="py-2 rounded font-bold text-sm bg-white/15 border border-parchment/30 text-parchment hover:bg-white/25 transition disabled:opacity-50"
+              >
+                무효 (재질문)
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={manualSubmitting}
+              onClick={() => void submitManualDeduction(true)}
+              className="py-2.5 rounded font-bold text-sm bg-forest-green text-parchment hover:brightness-110 transition disabled:opacity-50"
+            >
+              정답 인정
+            </button>
+            <button
+              type="button"
+              disabled={manualSubmitting}
+              onClick={() => void submitManualDeduction(false)}
+              className="py-2.5 rounded font-bold text-sm bg-burgundy text-parchment hover:brightness-110 transition disabled:opacity-50"
+            >
+              오답 처리
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   return (
     <div className="min-h-screen flex flex-col pb-8 safe-pb">
@@ -845,7 +1016,7 @@ export function GameBoardPage({
                   }`}
                 />
                 {roomState.isJudging ? (
-                  <span>사회자 판정 중...</span>
+                  <span>{roomState.hostJudgeMode ? '방장 판정 중...' : '사회자 판정 중...'}</span>
                 ) : isMyTurn ? (
                   <span>내 질문 턴입니다!</span>
                 ) : currentTurnPlayer ? (
@@ -1070,6 +1241,7 @@ export function GameBoardPage({
           {/* Mobile Tab Content */}
           {mobileTab === 'case' && (
             <div className="space-y-4 animate-fade-up">
+              {renderHostJudgePanel()}
               {renderSpectatorTruthPanel()}
               {renderProblemDossier()}
               {renderQuestionBar()}
@@ -1107,6 +1279,7 @@ export function GameBoardPage({
 
         {/* DESKTOP (>= lg) Side-by-Side Workspace */}
         <div className="hidden lg:block space-y-4">
+          {renderHostJudgePanel()}
           {renderSpectatorTruthPanel()}
 
           <div className="grid grid-cols-12 gap-5 items-start">

@@ -115,6 +115,9 @@ export default function App() {
             onPassTurn={game.passTurn}
             onGiveUpRound={game.giveUpRound}
             onRevealHint={game.revealHint}
+            onEnableHostJudge={game.enableHostJudge}
+            onJudgeQuestionManual={game.judgeQuestionManual}
+            onJudgeDeductionManual={game.judgeDeductionManual}
             onLeaveRoom={game.leaveRoom}
             onClearLastDeductionResult={game.clearLastDeductionResult}
           />

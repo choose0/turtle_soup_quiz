@@ -63,6 +63,16 @@ export const AI_MODE: AIMode = parseAIMode(process.env.AI_MODE);
 export const GEMINI_API_KEY: string = process.env.GEMINI_API_KEY?.trim() || '';
 export const GEMINI_MODEL: string =
   process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+
+// Optional free-tier backup providers (OpenAI-compatible REST endpoints)
+export const GROQ_API_KEY: string = process.env.GROQ_API_KEY?.trim() || '';
+export const GROQ_MODEL: string =
+  process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile';
+export const OPENROUTER_API_KEY: string =
+  process.env.OPENROUTER_API_KEY?.trim() || '';
+export const OPENROUTER_MODEL: string =
+  process.env.OPENROUTER_MODEL?.trim() || 'meta-llama/llama-3.3-70b-instruct:free';
+
 export const ENABLE_DEV_MODE: boolean = parseDevMode(
   process.env.ENABLE_DEV_MODE
 );

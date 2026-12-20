@@ -102,16 +102,18 @@ export function registerSocketHandlers(
         return;
       }
 
-      const { roomCode, isSecret, entry, secretNotice } = outcome.data;
+      const { roomCode, isSecret, entry, secretNotice, pending } = outcome.data;
 
-      if (isSecret) {
-        // CRITICAL SECURITY: Secret question & verdict go ONLY to the asking socket.
-        socket.emit('qa:secretEntry', entry);
-        if (secretNotice) {
-          socket.to(roomCode).emit('qa:secretNotice', secretNotice);
+      if (!pending && entry) {
+        if (isSecret) {
+          // CRITICAL SECURITY: Secret question & verdict go ONLY to the asking socket.
+          socket.emit('qa:secretEntry', entry);
+          if (secretNotice) {
+            socket.to(roomCode).emit('qa:secretNotice', secretNotice);
+          }
+        } else {
+          io.to(roomCode).emit('qa:publicEntry', entry);
         }
-      } else {
-        io.to(roomCode).emit('qa:publicEntry', entry);
       }
 
       safeAck(callback, { ok: true });
@@ -133,22 +135,24 @@ export function registerSocketHandlers(
         return;
       }
 
-      const { roomCode, result, truthReveal, roundEnded } = outcome.data;
+      const { roomCode, result, truthReveal, roundEnded, pending } = outcome.data;
 
-      // Full matchedPoints & feedback go only to the submitting detective;
-      // other players receive a sanitized copy so partial hints never leak.
-      socket.emit('deduction:result', result);
-      socket
-        .to(roomCode)
-        .emit('deduction:result', sanitizeDeductionForOthers(result));
+      if (!pending && result) {
+        // Full matchedPoints & feedback go only to the submitting detective;
+        // other players receive a sanitized copy so partial hints never leak.
+        socket.emit('deduction:result', result);
+        socket
+          .to(roomCode)
+          .emit('deduction:result', sanitizeDeductionForOthers(result));
 
-      // CRITICAL SECURITY: Truth reveal is emitted ONLY to the player who just solved.
-      if (truthReveal) {
-        socket.emit('spectator:truthReveal', truthReveal);
-      }
+        // CRITICAL SECURITY: Truth reveal is emitted ONLY to the player who just solved.
+        if (truthReveal) {
+          socket.emit('spectator:truthReveal', truthReveal);
+        }
 
-      if (roundEnded) {
-        io.to(roomCode).emit('round:ended', roundEnded);
+        if (roundEnded) {
+          io.to(roomCode).emit('round:ended', roundEnded);
+        }
       }
 
       safeAck(callback, { ok: true });
@@ -200,6 +204,63 @@ export function registerSocketHandlers(
       if (!outcome.ok) {
         safeAck(callback, { ok: false, error: outcome.error });
         return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:enableHostJudge', (callback) => {
+      const outcome = roomManager.enableHostJudgeMode(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      // Truth is sent ONLY to the host socket who became the human judge.
+      socket.emit('spectator:truthReveal', outcome.data.truthReveal);
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:judgeQuestionManual', (payload, callback) => {
+      const outcome = roomManager.judgeQuestionManual(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      const { roomCode, askerSocketId, isSecret, entry, secretNotice, rejectedReason } =
+        outcome.data;
+      if (rejectedReason) {
+        io.to(askerSocketId).emit('system:error', { message: rejectedReason });
+      } else if (entry) {
+        if (isSecret) {
+          io.to(askerSocketId).emit('qa:secretEntry', entry);
+          if (secretNotice) {
+            io.to(roomCode)
+              .except(askerSocketId)
+              .emit('qa:secretNotice', secretNotice);
+          }
+        } else {
+          io.to(roomCode).emit('qa:publicEntry', entry);
+        }
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:judgeDeductionManual', (payload, callback) => {
+      const outcome = roomManager.judgeDeductionManual(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      const { roomCode, submitterSocketId, result, truthReveal, roundEnded } =
+        outcome.data;
+      io.to(submitterSocketId).emit('deduction:result', result);
+      io.to(roomCode)
+        .except(submitterSocketId)
+        .emit('deduction:result', sanitizeDeductionForOthers(result));
+      if (truthReveal) {
+        io.to(submitterSocketId).emit('spectator:truthReveal', truthReveal);
+      }
+      if (roundEnded) {
+        io.to(roomCode).emit('round:ended', roundEnded);
       }
       safeAck(callback, { ok: true });
     });

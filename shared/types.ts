@@ -139,6 +139,15 @@ export interface PlayerState {
   solvedAt: number | null;
 }
 
+export interface PendingJudgeRequest {
+  type: 'question' | 'deduction';
+  playerId: string;
+  playerNickname: string;
+  text: string;
+  isSecret: boolean;
+  requestedAt: number;
+}
+
 export interface RoomState {
   roomCode: string;
   phase: GamePhase;
@@ -154,6 +163,8 @@ export interface RoomState {
   readingReadyPlayerIds: string[];
   turnEndsAt: number | null;
   isJudging: boolean;
+  hostJudgeMode: boolean;
+  pendingJudge: PendingJudgeRequest | null;
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   solvedOrder: string[];
@@ -310,6 +321,15 @@ export interface ClientToServerEvents {
   'round:giveUp': (callback?: (res: SocketResponse) => void) => void;
   'round:skipReading': (callback?: (res: SocketResponse) => void) => void;
   'round:revealHint': (callback?: (res: SocketResponse) => void) => void;
+  'round:enableHostJudge': (callback?: (res: SocketResponse) => void) => void;
+  'round:judgeQuestionManual': (
+    payload: { verdict: Verdict; isKeyClue: boolean; comment?: string },
+    callback?: (res: SocketResponse) => void
+  ) => void;
+  'round:judgeDeductionManual': (
+    payload: { isCorrect: boolean; feedback?: string },
+    callback?: (res: SocketResponse) => void
+  ) => void;
   'game:nextRound': (callback?: (res: SocketResponse) => void) => void;
   'game:restart': (callback?: (res: SocketResponse) => void) => void;
 }

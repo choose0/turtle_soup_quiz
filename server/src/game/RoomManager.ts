@@ -8,6 +8,7 @@ import type {
   GamePhase,
   GameRankingEntry,
   LieDisclosureEntry,
+  PendingJudgeRequest,
   PlayerState,
   QAEntry,
   RoomSettings,
@@ -17,6 +18,7 @@ import type {
   SecretNotice,
   SpectatorReactionId,
   SpectatorReactionPayload,
+  Verdict,
 } from '../../../shared/types.js';
 import {
   DEFAULT_ROOM_SETTINGS,
@@ -113,6 +115,8 @@ interface InternalRoom {
   turnToken: number;
   roundNonce: number;
   isJudging: boolean;
+  hostJudgeMode: boolean;
+  pendingJudge: PendingJudgeRequest | null;
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   solvedOrder: string[];
@@ -130,8 +134,9 @@ export interface RoomManagerEvents {
 export interface AskQuestionOutcome {
   roomCode: string;
   isSecret: boolean;
-  entry: QAEntry;
+  entry?: QAEntry;
   secretNotice?: SecretNotice;
+  pending?: boolean;
 }
 
 export interface TruthRevealPayload {
@@ -143,6 +148,24 @@ export interface TruthRevealPayload {
 
 export interface SubmitDeductionOutcome {
   roomCode: string;
+  result?: DeductionResult;
+  truthReveal?: TruthRevealPayload;
+  roundEnded?: RoundEndPayload;
+  pending?: boolean;
+}
+
+export interface ManualQuestionJudgeOutcome {
+  roomCode: string;
+  askerSocketId: string;
+  isSecret: boolean;
+  entry?: QAEntry;
+  secretNotice?: SecretNotice;
+  rejectedReason?: string;
+}
+
+export interface ManualDeductionJudgeOutcome {
+  roomCode: string;
+  submitterSocketId: string;
   result: DeductionResult;
   truthReveal?: TruthRevealPayload;
   roundEnded?: RoundEndPayload;
@@ -290,6 +313,8 @@ export class RoomManager {
       readingReadyPlayerIds: [...room.readingReadyPlayerIds],
       turnEndsAt: room.turnEndsAt,
       isJudging: room.isJudging,
+      hostJudgeMode: room.hostJudgeMode,
+      pendingJudge: room.pendingJudge ? { ...room.pendingJudge } : null,
       publicQA: room.publicQA.map((entry) => ({ ...entry })),
       secretNotices: room.secretNotices.map((notice) => ({ ...notice })),
       solvedOrder: [...room.solvedOrder],
@@ -665,6 +690,7 @@ export class RoomManager {
     room.roundNonce += 1;
     room.phase = 'ROUND_END';
     room.isJudging = false;
+    room.pendingJudge = null;
     room.currentTurnPlayerId = null;
     this.clearReadingTimer(room);
     this.clearTurnTimer(room);
@@ -776,6 +802,7 @@ export class RoomManager {
     }
     room.phase = 'IN_GAME';
     room.isJudging = false;
+    room.pendingJudge = null;
     room.publicQA = [];
     room.secretNotices = [];
     room.solvedOrder = [];
@@ -897,6 +924,8 @@ export class RoomManager {
       turnToken: 0,
       roundNonce: 0,
       isJudging: false,
+      hostJudgeMode: false,
+      pendingJudge: null,
       publicQA: [],
       secretNotices: [],
       solvedOrder: [],
@@ -1274,6 +1303,28 @@ export class RoomManager {
 
     room.isJudging = true;
     this.pauseTurnTimer(room);
+
+    // Manual host-judge mode: queue the question for the host instead of calling AI
+    if (room.hostJudgeMode) {
+      room.pendingJudge = {
+        type: 'question',
+        playerId: player.id,
+        playerNickname: player.nickname,
+        text,
+        isSecret,
+        requestedAt: Date.now(),
+      };
+      this.emitState(room);
+      return {
+        ok: true,
+        data: {
+          roomCode: room.roomCode,
+          isSecret,
+          pending: true,
+        },
+      };
+    }
+
     this.emitState(room);
 
     try {
@@ -1455,6 +1506,27 @@ export class RoomManager {
 
     room.isJudging = true;
     this.pauseTurnTimer(room);
+
+    // Manual host-judge mode: queue the deduction for the host instead of calling AI
+    if (room.hostJudgeMode) {
+      room.pendingJudge = {
+        type: 'deduction',
+        playerId: player.id,
+        playerNickname: player.nickname,
+        text: answer,
+        isSecret: false,
+        requestedAt: Date.now(),
+      };
+      this.emitState(room);
+      return {
+        ok: true,
+        data: {
+          roomCode: room.roomCode,
+          pending: true,
+        },
+      };
+    }
+
     this.emitState(room);
 
     try {
@@ -1752,6 +1824,279 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
+  public enableHostJudgeMode(
+    socketId: string
+  ): ActionResult<{ roomCode: string; truthReveal: TruthRevealPayload }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 직접 사회자 모드를 켤 수 있습니다.' };
+    }
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+
+    room.hostJudgeMode = true;
+    const otherActiveExists = room.players.some(
+      (p) => p.id !== player.id && p.status === 'ACTIVE' && p.isConnected
+    );
+    if (otherActiveExists && player.status === 'ACTIVE') {
+      player.status = 'SPECTATOR';
+      if (room.currentTurnPlayerId === player.id) {
+        this.advanceTurn(room);
+      }
+    }
+
+    const truthReveal: TruthRevealPayload = {
+      caseId: room.currentCase.id,
+      title: room.currentCase.title,
+      truthText: room.currentCase.truthText,
+      requiredTruthPoints: [...room.currentCase.requiredTruthPoints],
+    };
+
+    this.emitState(room);
+    return {
+      ok: true,
+      data: { roomCode: room.roomCode, truthReveal },
+    };
+  }
+
+  public judgeQuestionManual(
+    socketId: string,
+    payload: { verdict: Verdict; isKeyClue: boolean; comment?: string }
+  ): ActionResult<ManualQuestionJudgeOutcome> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 판정할 수 있습니다.' };
+    }
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    const pending = room.pendingJudge;
+    if (!pending || pending.type !== 'question') {
+      return { ok: false, error: '판정 대기 중인 질문이 없습니다.' };
+    }
+
+    const asker = room.players.find((p) => p.id === pending.playerId);
+    if (!asker) {
+      room.pendingJudge = null;
+      room.isJudging = false;
+      this.advanceTurn(room);
+      this.emitState(room);
+      return { ok: false, error: '질문자를 찾을 수 없습니다.' };
+    }
+
+    const allowedVerdicts: readonly Verdict[] = ['YES', 'NO', 'IRRELEVANT', 'INVALID'];
+    const verdict: Verdict = allowedVerdicts.includes(payload?.verdict)
+      ? payload.verdict
+      : 'IRRELEVANT';
+    const isKeyClue = verdict === 'INVALID' ? false : Boolean(payload?.isKeyClue);
+    const customComment =
+      typeof payload?.comment === 'string'
+        ? payload.comment.replace(/\s+/g, ' ').trim().slice(0, 180)
+        : '';
+
+    room.pendingJudge = null;
+    room.isJudging = false;
+
+    if (verdict === 'INVALID') {
+      this.resumeTurnTimer(room);
+      this.emitState(room);
+      return {
+        ok: true,
+        data: {
+          roomCode: room.roomCode,
+          askerSocketId: asker.socketId,
+          isSecret: pending.isSecret,
+          rejectedReason:
+            customComment ||
+            '예 또는 아니오로 답할 수 있는 단일 질문으로 다시 입력해 주세요.',
+        },
+      };
+    }
+
+    const fallbackComment =
+      verdict === 'YES'
+        ? '사회자 판정: 예, 맞습니다.'
+        : verdict === 'NO'
+          ? '사회자 판정: 아니오, 그렇지 않습니다.'
+          : '사회자 판정: 사건 해명과 무관한 질문입니다.';
+    const now = Date.now();
+    const entryId = crypto.randomUUID();
+    const entry: QAEntry = {
+      id: entryId,
+      round: room.currentRound,
+      playerId: asker.id,
+      playerNickname: asker.nickname,
+      question: pending.text,
+      verdict,
+      isKeyClue,
+      comment: customComment || fallbackComment,
+      isSecret: pending.isSecret,
+      createdAt: now,
+    };
+
+    let secretNotice: SecretNotice | undefined;
+    if (pending.isSecret) {
+      asker.hintCoins = Math.max(0, asker.hintCoins - 1);
+      secretNotice = {
+        id: entryId,
+        round: room.currentRound,
+        playerId: asker.id,
+        playerNickname: asker.nickname,
+        createdAt: now,
+      };
+      room.secretNotices.push(secretNotice);
+    } else {
+      room.publicQA.push(entry);
+    }
+
+    this.advanceTurn(room);
+    this.emitState(room);
+    return {
+      ok: true,
+      data: {
+        roomCode: room.roomCode,
+        askerSocketId: asker.socketId,
+        isSecret: pending.isSecret,
+        entry,
+        secretNotice,
+      },
+    };
+  }
+
+  public judgeDeductionManual(
+    socketId: string,
+    payload: { isCorrect: boolean; feedback?: string }
+  ): ActionResult<ManualDeductionJudgeOutcome> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 판정할 수 있습니다.' };
+    }
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    const pending = room.pendingJudge;
+    if (!pending || pending.type !== 'deduction') {
+      return { ok: false, error: '판정 대기 중인 진상 선언이 없습니다.' };
+    }
+
+    const submitter = room.players.find((p) => p.id === pending.playerId);
+    if (!submitter) {
+      room.pendingJudge = null;
+      room.isJudging = false;
+      this.resumeTurnTimer(room);
+      this.emitState(room);
+      return { ok: false, error: '제출자를 찾을 수 없습니다.' };
+    }
+
+    const activeCase = room.currentCase;
+    const isCorrect = Boolean(payload?.isCorrect);
+    const customFeedback =
+      typeof payload?.feedback === 'string'
+        ? payload.feedback.replace(/\s+/g, ' ').trim().slice(0, 220)
+        : '';
+
+    room.pendingJudge = null;
+    submitter.deductionsLeft = Math.max(0, submitter.deductionsLeft - 1);
+
+    let solveRank: number | null = null;
+    let pointsEarned: number | null = null;
+    let truthReveal: TruthRevealPayload | undefined;
+
+    if (isCorrect) {
+      solveRank = room.solvedOrder.length + 1;
+      room.solvedOrder.push(submitter.id);
+      submitter.status = 'SPECTATOR';
+      submitter.solveRank = solveRank;
+      submitter.solvedAt = Date.now();
+      submitter.roundsSolved += 1;
+      if (solveRank === 1) {
+        submitter.firstPlaceCount += 1;
+      }
+
+      const summary = calculateRoundPlayerSummary({
+        playerId: submitter.id,
+        nickname: submitter.nickname,
+        solved: true,
+        solveRank,
+        basePoints: activeCase.basePoints,
+        wrongDeductions: submitter.wrongDeductionsThisRound,
+        unusedCoins: submitter.hintCoins,
+        previousTotalScore: submitter.score,
+      });
+
+      submitter.roundScore = summary.roundPoints;
+      submitter.score = summary.totalScore;
+      pointsEarned = summary.roundPoints;
+
+      truthReveal = {
+        caseId: activeCase.id,
+        title: activeCase.title,
+        truthText: activeCase.truthText,
+        requiredTruthPoints: [...activeCase.requiredTruthPoints],
+      };
+    } else {
+      submitter.wrongDeductionsThisRound += 1;
+      if (submitter.deductionsLeft <= 0) {
+        submitter.status = 'EXHAUSTED';
+      }
+    }
+
+    const result: DeductionResult = {
+      round: room.currentRound,
+      playerId: submitter.id,
+      playerNickname: submitter.nickname,
+      isCorrect,
+      matchedPoints: [],
+      feedback:
+        customFeedback ||
+        (isCorrect
+          ? '사회자 판정: 훌륭합니다! 진상을 정확히 맞히셨습니다.'
+          : '사회자 판정: 아쉽지만 아직 결정적인 진상이 빠졌습니다.'),
+      deductionsLeft: submitter.deductionsLeft,
+      solveRank,
+      pointsEarned,
+    };
+
+    const endReason = this.checkRoundEndReason(room);
+    let roundEnded: RoundEndPayload | undefined;
+
+    if (endReason) {
+      roundEnded = this.finalizeRound(room, endReason);
+    } else {
+      room.isJudging = false;
+      if (
+        room.currentTurnPlayerId === submitter.id &&
+        submitter.status !== 'ACTIVE'
+      ) {
+        this.advanceTurn(room);
+      } else {
+        this.resumeTurnTimer(room);
+      }
+    }
+
+    this.emitState(room);
+    return {
+      ok: true,
+      data: {
+        roomCode: room.roomCode,
+        submitterSocketId: submitter.socketId,
+        result,
+        truthReveal,
+        roundEnded,
+      },
+    };
+  }
+
   public forceEndRound(socketId: string): ActionResult<{ roomCode: string }> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
@@ -1856,6 +2201,8 @@ export class RoomManager {
     room.usedThemes.clear();
     room.usedTitles.clear();
     room.isStartingRound = false;
+    room.hostJudgeMode = false;
+    room.pendingJudge = null;
     room.currentCase = null;
     room.turnOrder = [];
     room.currentTurnPlayerId = null;
