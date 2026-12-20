@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bot,
   Check,
@@ -6,11 +6,16 @@ import {
   Crown,
   FlaskConical,
   Home,
+  Link2,
   Play,
+  QrCode,
   Settings2,
+  Share2,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
@@ -69,7 +74,21 @@ export function LobbyPage({
   onLeaveRoom,
 }: LobbyPageProps) {
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [starting, setStarting] = useState(false);
+
+  const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(roomState.roomCode)}`;
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  useEffect(() => {
+    if (!showQrModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowQrModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQrModal]);
 
   const me = roomState.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -84,6 +103,32 @@ export function LobbyPage({
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       // Fallback silent copy failure
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      // Fallback silent copy failure
+    }
+  };
+
+  const handleShareInvite = async () => {
+    if (!canNativeShare) {
+      await handleCopyLink();
+      return;
+    }
+    try {
+      await navigator.share({
+        title: '사건 수첩과 사라진 진상',
+        text: `초대 코드 ${roomState.roomCode}로 탐정 사무소에 입장하세요!`,
+        url: inviteUrl,
+      });
+    } catch {
+      // User cancelled share sheet
     }
   };
 
@@ -147,6 +192,15 @@ export function LobbyPage({
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? '복사됨' : '복사'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-parchment/15 hover:bg-parchment/25 text-parchment text-xs font-semibold border border-parchment/25 transition"
+                title="QR 코드로 초대"
+              >
+                <QrCode className="w-3.5 h-3.5 text-antique-gold" />
+                QR
               </button>
             </div>
 
@@ -407,6 +461,91 @@ export function LobbyPage({
           </section>
         </div>
       </div>
+
+      {/* QR Invite Modal */}
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]"
+          onClick={() => setShowQrModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qr-modal-title"
+        >
+          <div
+            className="w-full max-w-sm parchment-panel rounded-lg p-6 text-center shadow-2xl animate-fade-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h2
+                id="qr-modal-title"
+                className="font-serif text-lg font-bold text-ink flex items-center gap-2"
+              >
+                <QrCode className="w-5 h-5 text-antique-gold" />
+                초대 QR 코드
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="p-1 rounded text-ink/55 hover:text-ink hover:bg-walnut/10 transition"
+                aria-label="닫기"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="brass-divider mb-4" />
+
+            <div className="inline-flex items-center justify-center p-4 rounded-lg bg-white border border-ink/15 shadow-sm">
+              <QRCodeSVG
+                value={inviteUrl}
+                size={196}
+                level="M"
+                fgColor="#2C221E"
+                bgColor="#FFFFFF"
+              />
+            </div>
+
+            <p className="mt-4 text-xs text-ink/65">
+              휴대폰 카메라로 스캔하면 초대 코드가 자동으로 입력됩니다.
+            </p>
+            <p className="mt-1 font-serif text-2xl font-bold tracking-[0.24em] text-burgundy">
+              {roomState.roomCode}
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              {canNativeShare && (
+                <button
+                  type="button"
+                  onClick={handleShareInvite}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-md wax-seal text-parchment text-sm font-serif font-bold hover:brightness-110 transition"
+                >
+                  <Share2 className="w-4 h-4 text-antique-gold" />
+                  친구에게 공유하기
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-md text-sm font-serif font-bold transition ${
+                  linkCopied
+                    ? 'bg-forest-green text-parchment'
+                    : 'bg-walnut text-parchment hover:brightness-110'
+                }`}
+              >
+                {linkCopied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4 text-antique-gold" />}
+                {linkCopied ? '복사됨' : '링크 복사'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="py-2.5 px-3 rounded-md border border-ink/25 bg-[#fffdf7] text-ink text-sm font-serif font-bold hover:bg-walnut/5 transition"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

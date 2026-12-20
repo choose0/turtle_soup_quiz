@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bot,
   DoorOpen,
+  Download,
   FlaskConical,
   KeyRound,
   Loader2,
@@ -11,7 +12,9 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   isSoundMuted,
   subscribeSoundMuted,
@@ -43,15 +46,37 @@ export function LandingPage({
       return '';
     }
   });
-  const [mode, setMode] = useState<'create' | 'join'>('create');
-  const [roomCode, setRoomCode] = useState('');
+  const [mode, setMode] = useState<'create' | 'join'>(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('room')?.trim();
+      return code ? 'join' : 'create';
+    } catch {
+      return 'create';
+    }
+  });
+  const [roomCode, setRoomCode] = useState(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('room')?.trim();
+      return code ? code.toUpperCase().slice(0, 8) : '';
+    } catch {
+      return '';
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [localError, setLocalError] = useState<string | null>(null);
+  const [showIosInstallTip, setShowIosInstallTip] = useState(false);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
+  const { canPromptInstall, isIosInstallable, promptInstall } = usePWAInstall();
 
   useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
+
+  useEffect(() => {
+    if (mode === 'join' && roomCode) {
+      nicknameInputRef.current?.focus();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -103,7 +128,17 @@ export function LandingPage({
         : await onJoinRoom(roomCode.trim().toUpperCase(), validName);
 
     setSubmitting(false);
-    if (!res.ok && res.error) {
+    if (res.ok) {
+      try {
+        if (window.location.search.includes('room=')) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('room');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
+      } catch {
+        // ignore
+      }
+    } else if (res.error) {
       setLocalError(res.error);
     }
   };
@@ -116,7 +151,17 @@ export function LandingPage({
     setSubmitting(true);
     const res = await onCreateRoom(validName, true);
     setSubmitting(false);
-    if (!res.ok && res.error) {
+    if (res.ok) {
+      try {
+        if (window.location.search.includes('room=')) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('room');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
+      } catch {
+        // ignore
+      }
+    } else if (res.error) {
       setLocalError(res.error);
     }
   };
@@ -184,7 +229,44 @@ export function LandingPage({
           )}
           {soundMuted ? '음소거' : '효과음'}
         </button>
+        {(canPromptInstall || isIosInstallable) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (canPromptInstall) {
+                void promptInstall();
+              } else {
+                setShowIosInstallTip((prev) => !prev);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-antique-gold/60 bg-antique-gold/20 text-[11px] font-semibold text-parchment hover:bg-antique-gold/30 active:scale-95 transition"
+            title="홈 화면에 앱 설치"
+          >
+            <Download className="w-3.5 h-3.5 text-antique-gold" />
+            앱 설치
+          </button>
+        )}
       </div>
+
+      {showIosInstallTip && isIosInstallable && (
+        <div
+          role="status"
+          className="relative z-10 mb-4 w-full max-w-lg rounded-md walnut-panel px-4 py-3 text-xs text-parchment/90 flex items-start gap-2.5 animate-fade-up"
+        >
+          <p className="flex-1 leading-relaxed">
+            Safari 하단의 <span className="font-semibold text-antique-gold">공유</span> 버튼을 누른 뒤{' '}
+            <span className="font-semibold text-antique-gold">홈 화면에 추가</span>를 선택하면 앱처럼 실행할 수 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowIosInstallTip(false)}
+            className="text-parchment/60 hover:text-parchment transition shrink-0"
+            aria-label="설치 안내 닫기"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Main Dossier Card */}
       <main className="relative z-10 w-full max-w-lg parchment-panel rounded-lg p-7 md:p-10 animate-fade-up">
