@@ -6,6 +6,7 @@
  * (which causes tsc with module=NodeNext to emit dist/shared/types.js as CJS).
  */
 import type {
+  CaseSourceMode,
   CoinPolicy,
   Difficulty,
   DifficultyPool,
@@ -43,6 +44,7 @@ export const ROOM_SETTING_OPTIONS = {
     'NORMAL',
     'HARD',
   ] as readonly DifficultyPool[],
+  caseSourceModes: ['hybrid', 'pool'] as readonly CaseSourceMode[],
 };
 
 export const SPECTATOR_REACTIONS = [
@@ -60,4 +62,5 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   maxDeductionsPerRound: 3,
   coinPolicy: 'PER_ROUND_1',
   difficultyPool: 'ALL',
+  caseSourceMode: 'hybrid',
 };

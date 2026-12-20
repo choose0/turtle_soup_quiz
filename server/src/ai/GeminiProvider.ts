@@ -1,11 +1,14 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI, Type } from '@google/genai';
 import type {
   CaseItem,
   DeductionJudgment,
+  Difficulty,
   QAEntry,
   QuestionJudgment,
   Verdict,
 } from '../../../shared/types.js';
+import { DIFFICULTY_BASE_POINTS } from '../sharedConstants.js';
 import type { AIProvider } from './AIProvider.js';
 
 const VALID_VERDICTS: ReadonlySet<Verdict> = new Set([
@@ -54,6 +57,30 @@ const DEDUCTION_RESPONSE_SCHEMA = {
     },
   },
   required: ['isCorrect', 'matchedPoints', 'feedback'],
+};
+
+const CASE_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    problemText: { type: Type.STRING },
+    truthText: { type: Type.STRING },
+    requiredTruthPoints: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    faqGuidelines: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+  },
+  required: [
+    'title',
+    'problemText',
+    'truthText',
+    'requiredTruthPoints',
+    'faqGuidelines',
+  ],
 };
 
 function sleep(ms: number): Promise<void> {
@@ -160,7 +187,8 @@ export class GeminiProvider implements AIProvider {
     systemInstruction: string,
     prompt: string,
     schema: object,
-    maxOutputTokens: number
+    maxOutputTokens: number,
+    temperature: number = 0.2
   ): Promise<Record<string, unknown>> {
     let lastError: unknown;
 
@@ -173,7 +201,7 @@ export class GeminiProvider implements AIProvider {
             systemInstruction,
             responseMimeType: 'application/json',
             responseSchema: schema,
-            temperature: 0.2,
+            temperature,
             maxOutputTokens,
           },
         });
@@ -326,5 +354,94 @@ export class GeminiProvider implements AIProvider {
     );
 
     return { isCorrect, matchedPoints, feedback };
+  }
+
+  async generateCase(
+    difficulty: Difficulty,
+    theme: string,
+    avoidTitles: string[]
+  ): Promise<CaseItem> {
+    const difficultyGuide =
+      difficulty === 'EASY'
+        ? '쉬움(EASY): 직관적이고 깔끔한 단일 반전 1개'
+        : difficulty === 'NORMAL'
+          ? '보통(NORMAL): 두 가지 단서가 맞물리는 영리한 수평적 사고 반전'
+          : '어려움(HARD): 고정관념을 깨는 정교하고 치밀한 추리 반전';
+
+    const systemInstruction = [
+      '당신은 19세기 영국 탐정 사무소 분위기의 한국어 바다거북스프(수평적 사고 퍼즐) 전문 출제자입니다.',
+      '반드시 JSON만 반환하세요: { "title", "problemText", "truthText", "requiredTruthPoints", "faqGuidelines" }',
+      '규칙:',
+      '1. 초자연 현상, 유령, 마법, 외계인, 꿈이었다는 결말은 절대 금지. 100% 현실적이고 논리적으로 빈틈없는 진상만 작성하세요.',
+      '2. 모든 텍스트에 가운뎃점(·)을 절대 사용하지 마세요.',
+      '3. problemText는 2~4문장(한국어)으로 미스터리하고 흥미롭게 작성하세요.',
+      '4. truthText는 3~5문장으로 의문을 완벽히 해소하세요.',
+      '5. requiredTruthPoints는 정답 판정에 꼭 필요한 핵심 진상 요소 2~4개 문자열 배열로 작성하세요.',
+      '6. faqGuidelines는 예상 질문과 판정 5~8개를 반드시 "질문 -> YES" 또는 "질문 -> NO" 형식으로 작성하세요.',
+    ].join('\n');
+
+    const avoidSlice = avoidTitles.slice(0, 35);
+    const prompt = [
+      `[난이도] ${difficultyGuide}`,
+      `[테마] ${theme}`,
+      avoidSlice.length > 0
+        ? `[중복 금지 기존 사건 제목] ${avoidSlice.join(', ')}`
+        : '',
+      '위 조건에 맞는 완전히 새롭고 독창적인 바다거북스프 사건 1개를 생성하세요.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parsed = await this.generateJsonWithRetry(
+      systemInstruction,
+      prompt,
+      CASE_RESPONSE_SCHEMA,
+      1100,
+      0.75
+    );
+
+    const clean = (val: unknown): string =>
+      typeof val === 'string'
+        ? val.replace(/·/g, ' ').replace(/\s+/g, ' ').trim()
+        : '';
+
+    const title = clean(parsed.title);
+    const problemText = clean(parsed.problemText);
+    const truthText = clean(parsed.truthText);
+
+    const requiredTruthPoints = Array.isArray(parsed.requiredTruthPoints)
+      ? parsed.requiredTruthPoints.map(clean).filter(Boolean).slice(0, 4)
+      : [];
+
+    const faqGuidelines = Array.isArray(parsed.faqGuidelines)
+      ? parsed.faqGuidelines
+          .map(clean)
+          .filter((line) => line.includes('->'))
+          .slice(0, 8)
+      : [];
+
+    if (
+      title.length < 2 ||
+      title.length > 50 ||
+      problemText.length < 35 ||
+      truthText.length < 40 ||
+      requiredTruthPoints.length < 2 ||
+      faqGuidelines.length < 4
+    ) {
+      throw new Error('생성된 AI 사건 형식이 유효하지 않습니다.');
+    }
+
+    const rand4 = crypto.randomBytes(2).toString('hex');
+    return {
+      id: `ai-${Date.now()}-${rand4}`,
+      title,
+      difficulty,
+      basePoints: DIFFICULTY_BASE_POINTS[difficulty],
+      theme: theme.replace(/·/g, ' ').trim(),
+      problemText,
+      truthText,
+      requiredTruthPoints,
+      faqGuidelines,
+    };
   }
 }

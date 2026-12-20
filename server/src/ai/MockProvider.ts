@@ -1,6 +1,7 @@
 import type {
   CaseItem,
   DeductionJudgment,
+  Difficulty,
   QAEntry,
   QuestionJudgment,
   Verdict,
@@ -392,5 +393,13 @@ export class MockProvider implements AIProvider {
       feedback:
         '아쉽게도 진실과는 거리가 있네. 공용 수첩의 단서들을 다시 곱씹어 보게.',
     };
+  }
+
+  async generateCase(
+    _difficulty: Difficulty,
+    _theme: string,
+    _avoidTitles: string[]
+  ): Promise<CaseItem> {
+    throw new Error('Mock mode uses pooled cases');
   }
 }

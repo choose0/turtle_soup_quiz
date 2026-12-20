@@ -1,6 +1,6 @@
 // ============================================================
 // Shared Types, Constants, and Socket.io Event Contracts
-// 안개 낀 저택의 바다거북 (Turtle Soup Quiz)
+// 런던 사건 수첩과 사라진 진상 (Turtle Soup Quiz)
 // ============================================================
 
 // --- Game Enums & Unions ---
@@ -11,6 +11,7 @@ export type DifficultyPool = 'ALL' | Difficulty;
 export type Verdict = 'YES' | 'NO' | 'IRRELEVANT' | 'INVALID';
 
 export type CoinPolicy = 'PER_ROUND_1' | 'PER_ROUND_2' | 'PER_GAME_2';
+export type CaseSourceMode = 'hybrid' | 'pool';
 
 export type GamePhase =
   | 'LOBBY'
@@ -44,6 +45,7 @@ export const ROOM_SETTING_OPTIONS = {
   maxDeductions: [3] as const,
   coinPolicies: ['PER_ROUND_1', 'PER_ROUND_2', 'PER_GAME_2'] as const,
   difficultyPools: ['ALL', 'EASY', 'NORMAL', 'HARD'] as const,
+  caseSourceModes: ['hybrid', 'pool'] as const,
 };
 
 export const SPECTATOR_REACTIONS = [
@@ -63,6 +65,7 @@ export interface RoomSettings {
   maxDeductionsPerRound: 3;
   coinPolicy: CoinPolicy;
   difficultyPool: DifficultyPool;
+  caseSourceMode: CaseSourceMode;
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
@@ -71,6 +74,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   maxDeductionsPerRound: 3,
   coinPolicy: 'PER_ROUND_1',
   difficultyPool: 'ALL',
+  caseSourceMode: 'hybrid',
 };
 
 // --- Case Data Types ---

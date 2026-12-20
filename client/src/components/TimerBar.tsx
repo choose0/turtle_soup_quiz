@@ -1,17 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock } from 'lucide-react';
+import { playTick } from '../utils/sound';
 
 interface TimerBarProps {
   turnEndsAt: number | null;
   totalSeconds: number;
   paused?: boolean;
+  tickEnabled?: boolean;
 }
 
-export function TimerBar({ turnEndsAt, totalSeconds, paused = false }: TimerBarProps) {
+export function TimerBar({
+  turnEndsAt,
+  totalSeconds,
+  paused = false,
+  tickEnabled = false,
+}: TimerBarProps) {
   const [now, setNow] = useState(() => Date.now());
+  const lastTickSecRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!turnEndsAt || paused) return;
+    if (!turnEndsAt || paused) {
+      lastTickSecRef.current = null;
+      return;
+    }
     setNow(Date.now());
     const id = window.setInterval(() => {
       setNow(Date.now());
@@ -21,6 +32,17 @@ export function TimerBar({ turnEndsAt, totalSeconds, paused = false }: TimerBarP
 
   const remainingMs = turnEndsAt ? Math.max(0, turnEndsAt - now) : 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
+
+  useEffect(() => {
+    if (!tickEnabled || paused || !turnEndsAt) {
+      lastTickSecRef.current = null;
+      return;
+    }
+    if (remainingSec >= 1 && remainingSec <= 5 && remainingSec !== lastTickSecRef.current) {
+      lastTickSecRef.current = remainingSec;
+      playTick();
+    }
+  }, [tickEnabled, paused, turnEndsAt, remainingSec]);
   const ratio =
     turnEndsAt && totalSeconds > 0
       ? Math.min(100, Math.max(0, (remainingMs / (totalSeconds * 1000)) * 100))

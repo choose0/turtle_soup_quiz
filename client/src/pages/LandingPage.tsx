@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bot,
   DoorOpen,
@@ -9,7 +9,14 @@ import {
   RotateCw,
   Search,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import {
+  isSoundMuted,
+  subscribeSoundMuted,
+  toggleSoundMuted,
+} from '../utils/sound';
 
 interface LandingPageProps {
   connected: boolean;
@@ -20,6 +27,7 @@ interface LandingPageProps {
 }
 
 const NICKNAME_STORAGE_KEY = 'turtle-soup-nickname';
+const MAX_NICKNAME_LENGTH = 12;
 
 export function LandingPage({
   connected,
@@ -39,7 +47,11 @@ export function LandingPage({
   const [roomCode, setRoomCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [localError, setLocalError] = useState<string | null>(null);
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -58,8 +70,14 @@ export function LandingPage({
 
   const validateNickname = () => {
     const trimmed = nickname.trim();
-    if (trimmed.length < 1 || trimmed.length > 12) {
-      setLocalError('탐정 이름은 1~12자 사이로 입력해 주세요.');
+    if (trimmed.length === 0) {
+      setLocalError('탐정 닉네임을 입력해 주세요.');
+      nicknameInputRef.current?.focus();
+      return null;
+    }
+    if (trimmed.length > MAX_NICKNAME_LENGTH) {
+      setLocalError(`탐정 닉네임은 최대 ${MAX_NICKNAME_LENGTH}자까지 입력할 수 있습니다.`);
+      nicknameInputRef.current?.focus();
       return null;
     }
     return trimmed;
@@ -91,7 +109,8 @@ export function LandingPage({
   };
 
   const handleSoloDevMode = async () => {
-    const validName = nickname.trim().length >= 1 ? nickname.trim().slice(0, 12) : '홈즈';
+    const validName = validateNickname();
+    if (!validName) return;
     setLocalError(null);
     persistNickname(validName);
     setSubmitting(true);
@@ -151,6 +170,20 @@ export function LandingPage({
           <RotateCw className={`w-3.5 h-3.5 text-antique-gold ${refreshing ? 'animate-spin' : ''}`} />
           새로고침
         </button>
+        <button
+          type="button"
+          onClick={() => toggleSoundMuted()}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition"
+          title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
+          aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
+        >
+          {soundMuted ? (
+            <VolumeX className="w-3.5 h-3.5 text-parchment/55" />
+          ) : (
+            <Volume2 className="w-3.5 h-3.5 text-antique-gold" />
+          )}
+          {soundMuted ? '음소거' : '효과음'}
+        </button>
       </div>
 
       {/* Main Dossier Card */}
@@ -161,10 +194,10 @@ export function LandingPage({
             <Search className="w-7 h-7 text-parchment stroke-[2.2]" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
-            London Detective Office
+            London Casebook
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
-            안개 낀 저택의 바다거북
+            런던 사건 수첩과 사라진 진상
           </h1>
           <p className="text-sm sm:text-base text-ink/75 mt-2.5 leading-relaxed">
             AI 사회자와 함께하는 실시간 수평 사고 추리 파티 게임.
@@ -179,13 +212,19 @@ export function LandingPage({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Nickname */}
           <div>
-            <label
-              htmlFor="nickname-input"
-              className="block font-serif text-sm font-bold text-ink/85 mb-1.5"
-            >
-              탐정 닉네임
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="nickname-input"
+                className="font-serif text-sm font-bold text-ink/85"
+              >
+                탐정 닉네임
+              </label>
+              <span className="text-xs text-ink/50 tabular-nums">
+                {nickname.length} / {MAX_NICKNAME_LENGTH}
+              </span>
+            </div>
             <input
+              ref={nicknameInputRef}
               id="nickname-input"
               type="text"
               value={nickname}
@@ -193,8 +232,8 @@ export function LandingPage({
                 setNickname(e.target.value);
                 if (localError) setLocalError(null);
               }}
-              maxLength={12}
-              placeholder="예: 셜록, 왓슨, 레이튼..."
+              maxLength={MAX_NICKNAME_LENGTH}
+              placeholder={`예) 홈즈 (최대 ${MAX_NICKNAME_LENGTH}자)`}
               className="w-full rounded-md border border-ink/25 bg-[#fffdf7] px-4 py-3 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-antique-gold/60 focus:border-antique-gold transition"
             />
           </div>

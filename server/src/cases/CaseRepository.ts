@@ -24,6 +24,10 @@ export interface CaseRepository {
     excludeIds?: Iterable<string>
   ): CaseItem[];
   count(): number;
+  saveCase?(
+    item: CaseItem,
+    source: 'curated' | 'ai' | 'custom'
+  ): Promise<boolean>;
 }
 
 /**

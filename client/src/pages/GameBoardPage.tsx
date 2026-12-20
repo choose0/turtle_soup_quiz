@@ -21,6 +21,8 @@ import {
   Star,
   Target,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +41,15 @@ import { NotebookTabs } from '../components/NotebookTabs';
 import { PlayerSidebar } from '../components/PlayerSidebar';
 import { StampBadge } from '../components/StampBadge';
 import { TimerBar } from '../components/TimerBar';
+import {
+  isSoundMuted,
+  playCoin,
+  playPaper,
+  playStamp,
+  playTurnStart,
+  subscribeSoundMuted,
+  toggleSoundMuted,
+} from '../utils/sound';
 
 interface GameBoardPageProps {
   roomState: RoomState;
@@ -109,7 +120,10 @@ export function GameBoardPage({
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [readingNow, setReadingNow] = useState(() => Date.now());
+
+  useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
 
   // Prominent QA Answer Alert Toast & Mobile Unread Dots
   const [qaAlert, setQaAlert] = useState<QAAlertState | null>(null);
@@ -177,6 +191,7 @@ export function GameBoardPage({
     if (latest.id !== lastPublicIdRef.current) {
       lastPublicIdRef.current = latest.id;
       triggerQaAlert(latest, false);
+      playStamp(latest.verdict, latest.isKeyClue);
       if (mobileTabRef.current !== 'public') {
         setUnreadPublic(true);
       }
@@ -190,6 +205,7 @@ export function GameBoardPage({
     if (latest.id !== lastSecretIdRef.current) {
       lastSecretIdRef.current = latest.id;
       triggerQaAlert(latest, true);
+      playStamp(latest.verdict, latest.isKeyClue);
       if (mobileTabRef.current !== 'secret') {
         setUnreadSecret(true);
       }
@@ -198,6 +214,9 @@ export function GameBoardPage({
 
   // Clear unread indicator when opening that tab on mobile
   const selectMobileTab = (tab: MobileTab) => {
+    if (tab !== mobileTab) {
+      playPaper();
+    }
     setMobileTab(tab);
     if (tab === 'public') setUnreadPublic(false);
     if (tab === 'secret') setUnreadSecret(false);
@@ -241,6 +260,15 @@ export function GameBoardPage({
     roomState.currentTurnPlayerId === myPlayerId &&
     !roomState.isJudging;
 
+  const wasMyTurnRef = useRef<boolean>(false);
+  useEffect(() => {
+    const activeMyTurn = !isReading && Boolean(me) && me?.status === 'ACTIVE' && roomState.currentTurnPlayerId === myPlayerId;
+    if (activeMyTurn && !wasMyTurnRef.current) {
+      playTurnStart();
+    }
+    wasMyTurnRef.current = activeMyTurn;
+  }, [isReading, me, roomState.currentTurnPlayerId, myPlayerId]);
+
   const currentTurnPlayer = roomState.players.find(
     (p) => p.id === roomState.currentTurnPlayerId
   );
@@ -255,9 +283,15 @@ export function GameBoardPage({
 
     setQuestionError(null);
     setSubmittingQuestion(true);
-    const res = await onAskQuestion(trimmed, effectiveSecret);
+    const wasSecret = effectiveSecret;
+    const res = await onAskQuestion(trimmed, wasSecret);
     setSubmittingQuestion(false);
     if (res.ok) {
+      if (wasSecret) {
+        playCoin();
+      } else {
+        playPaper();
+      }
       setQuestionText('');
       setUseSecret(false);
       setQuestionError(null);
@@ -634,15 +668,30 @@ export function GameBoardPage({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setMobilePlayersOpen(true)}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-antique-gold/45 bg-black/30 text-parchment text-xs sm:text-sm font-medium hover:bg-white/10 transition shrink-0"
-              title="참여 탐정단 보기"
-            >
-              <Users className="w-4 h-4 text-antique-gold" />
-              탐정단 ({roomState.players.length})
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobilePlayersOpen(true)}
+                className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-antique-gold/45 bg-black/30 text-parchment text-xs sm:text-sm font-medium hover:bg-white/10 transition shrink-0"
+                title="참여 탐정단 보기"
+              >
+                <Users className="w-4 h-4 text-antique-gold" />
+                탐정단 ({roomState.players.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSoundMuted()}
+                className="inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded border border-parchment/25 bg-black/25 text-parchment/85 hover:text-parchment hover:bg-white/10 transition shrink-0"
+                title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
+                aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
+              >
+                {soundMuted ? (
+                  <VolumeX className="w-4 h-4 text-parchment/55" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-antique-gold" />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Row 2: Player Stat Pills cleanly on their own breathable row */}
@@ -708,6 +757,7 @@ export function GameBoardPage({
                   turnEndsAt={roomState.turnEndsAt}
                   totalSeconds={roomState.settings.turnSeconds}
                   paused={roomState.isJudging}
+                  tickEnabled={isMyTurn && !roomState.isJudging}
                 />
               </div>
             </div>

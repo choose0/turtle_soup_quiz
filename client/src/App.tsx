@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AlertCircle, Loader2, WifiOff, X } from 'lucide-react';
 import { useGameSocket } from './hooks/useGameSocket';
+import { playCorrect, playEnvelopeReveal, playReaction, playWrong } from './utils/sound';
 import { LandingPage } from './pages/LandingPage';
 import { LobbyPage } from './pages/LobbyPage';
 import { GameBoardPage } from './pages/GameBoardPage';
@@ -16,6 +17,45 @@ export default function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [game.roomState?.phase, game.roomState?.currentRound]);
+
+  // SFX: deduction result (for me)
+  const lastDeductionKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const res = game.lastDeductionResult;
+    if (!res || res.playerId !== game.myPlayerId) return;
+    const key = `${res.round}-${res.deductionsLeft}-${res.isCorrect}-${res.feedback}`;
+    if (key === lastDeductionKeyRef.current) return;
+    lastDeductionKeyRef.current = key;
+    if (res.isCorrect) {
+      playCorrect();
+    } else {
+      playWrong();
+    }
+  }, [game.lastDeductionResult, game.myPlayerId]);
+
+  // SFX: round ended envelope reveal
+  const lastRoundEndKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!game.roundEnd) {
+      lastRoundEndKeyRef.current = null;
+      return;
+    }
+    const key = `${game.roomState?.roomCode ?? ''}-${game.roundEnd.round}-${game.roundEnd.reason}`;
+    if (key === lastRoundEndKeyRef.current) return;
+    lastRoundEndKeyRef.current = key;
+    playEnvelopeReveal();
+  }, [game.roundEnd, game.roomState?.roomCode]);
+
+  // SFX: spectator emoji reactions
+  const lastReactionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (game.reactions.length === 0) return;
+    const latest = game.reactions[game.reactions.length - 1];
+    if (latest.id !== lastReactionIdRef.current) {
+      lastReactionIdRef.current = latest.id;
+      playReaction();
+    }
+  }, [game.reactions]);
 
   const renderView = () => {
     if (!game.roomState) {

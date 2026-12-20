@@ -66,3 +66,8 @@ export const GEMINI_MODEL: string =
 export const ENABLE_DEV_MODE: boolean = parseDevMode(
   process.env.ENABLE_DEV_MODE
 );
+
+export const SUPABASE_URL: string =
+  process.env.SUPABASE_URL?.trim().replace(/\/+$/, '') || '';
+export const SUPABASE_SERVICE_ROLE_KEY: string =
+  process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';

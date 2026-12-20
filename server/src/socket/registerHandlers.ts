@@ -68,8 +68,8 @@ export function registerSocketHandlers(
       safeAck(callback, { ok: true });
     });
 
-    socket.on('game:start', (callback) => {
-      const outcome = roomManager.startGame(socket.id);
+    socket.on('game:start', async (callback) => {
+      const outcome = await roomManager.startGame(socket.id);
       if (!outcome.ok) {
         safeAck(callback, { ok: false, error: outcome.error });
         return;
@@ -177,8 +177,8 @@ export function registerSocketHandlers(
       safeAck(callback, { ok: true });
     });
 
-    socket.on('game:nextRound', (callback) => {
-      const outcome = roomManager.nextRound(socket.id);
+    socket.on('game:nextRound', async (callback) => {
+      const outcome = await roomManager.nextRound(socket.id);
       if (!outcome.ok) {
         safeAck(callback, { ok: false, error: outcome.error });
         return;

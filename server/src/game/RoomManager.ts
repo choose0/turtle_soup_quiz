@@ -3,6 +3,7 @@ import type {
   CaseItem,
   CoinPolicy,
   DeductionResult,
+  Difficulty,
   GameFinishedPayload,
   GamePhase,
   GameRankingEntry,
@@ -24,7 +25,7 @@ import {
   ROOM_SETTING_OPTIONS,
   SPECTATOR_REACTIONS,
 } from '../sharedConstants.js';
-import type { AIProvider } from '../ai/AIProvider.js';
+import { PRESET_THEMES, type AIProvider } from '../ai/AIProvider.js';
 import { MockProvider } from '../ai/MockProvider.js';
 import { validateYesNoQuestion } from '../ai/questionValidator.js';
 import {
@@ -68,6 +69,9 @@ interface InternalRoom {
   currentRound: number;
   selectedCases: CaseItem[];
   usedCaseIds: Set<string>;
+  usedThemes: Set<string>;
+  usedTitles: Set<string>;
+  isStartingRound: boolean;
   currentCase: CaseItem | null;
   turnOrder: string[];
   currentTurnPlayerId: string | null;
@@ -634,26 +638,94 @@ export class RoomManager {
     return this.buildRoundEndPayload(room, reason);
   }
 
-  private startRound(room: InternalRoom): void {
+  private pickDifficulty(room: InternalRoom): Difficulty {
+    if (room.settings.difficultyPool !== 'ALL') {
+      return room.settings.difficultyPool;
+    }
+    const pool: readonly Difficulty[] = ['EASY', 'NORMAL', 'HARD'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  private pickTheme(room: InternalRoom): string {
+    const unused = PRESET_THEMES.filter((t) => !room.usedThemes.has(t));
+    const candidates = unused.length > 0 ? unused : PRESET_THEMES;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  private async resolveCaseForRound(
+    room: InternalRoom,
+    roundIndexZeroBased: number
+  ): Promise<CaseItem> {
+    if (
+      room.settings.caseSourceMode === 'hybrid' &&
+      this.aiProvider.mode === 'gemini'
+    ) {
+      const difficulty = this.pickDifficulty(room);
+      const theme = this.pickTheme(room);
+      const avoidTitles = [
+        ...new Set([
+          ...this.caseRepository.getAll().map((c) => c.title),
+          ...room.usedTitles,
+        ]),
+      ];
+
+      try {
+        const generated = await this.aiProvider.generateCase(
+          difficulty,
+          theme,
+          avoidTitles
+        );
+        room.usedThemes.add(theme);
+        console.log(
+          `[AICase] Generated "${generated.title}" (${difficulty}, ${theme})`
+        );
+        void this.caseRepository.saveCase?.(generated, 'ai');
+        return generated;
+      } catch (err) {
+        console.warn(
+          '[AICase] Generation failed, falling back to pool:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    }
+
+    const preselected = room.selectedCases[roundIndexZeroBased];
+    if (preselected && !room.usedCaseIds.has(preselected.id)) {
+      return preselected;
+    }
+
+    const picked = this.caseRepository.selectCases(
+      1,
+      room.settings.difficultyPool,
+      room.usedCaseIds
+    );
+    if (!picked[0]) {
+      throw new Error('사용 가능한 사건 데이터를 찾을 수 없습니다.');
+    }
+    return picked[0];
+  }
+
+  private async startRound(room: InternalRoom): Promise<boolean> {
+    const nextRoundIndex = room.currentRound;
+    const expectedNonce = room.roundNonce;
+
+    const nextCase = await this.resolveCaseForRound(room, nextRoundIndex);
+
+    // Guard in case room was closed/restarted while generating AI case
+    if (
+      !this.rooms.has(room.roomCode) ||
+      room.roundNonce !== expectedNonce
+    ) {
+      return false;
+    }
+
     room.roundNonce += 1;
     room.currentRound += 1;
     const isFirstRound = room.currentRound === 1;
 
-    let nextCase = room.selectedCases[room.currentRound - 1];
-    if (!nextCase) {
-      const picked = this.caseRepository.selectCases(
-        1,
-        room.settings.difficultyPool,
-        room.usedCaseIds
-      );
-      nextCase = picked[0];
-    }
-    if (!nextCase) {
-      throw new Error('사용 가능한 사건 데이터를 찾을 수 없습니다.');
-    }
-
     room.currentCase = nextCase;
     room.usedCaseIds.add(nextCase.id);
+    room.usedTitles.add(nextCase.title);
     room.phase = 'IN_GAME';
     room.isJudging = false;
     room.publicQA = [];
@@ -679,6 +751,7 @@ export class RoomManager {
     room.currentTurnPlayerId = room.turnOrder[0] ?? null;
 
     this.startReadingPeriod(room);
+    return true;
   }
 
   public createRoom(
@@ -757,6 +830,9 @@ export class RoomManager {
       currentRound: 0,
       selectedCases: [],
       usedCaseIds: new Set<string>(),
+      usedThemes: new Set<string>(),
+      usedTitles: new Set<string>(),
+      isStartingRound: false,
       currentCase: null,
       turnOrder: [],
       currentTurnPlayerId: null,
@@ -903,13 +979,23 @@ export class RoomManager {
       }
       next.difficultyPool = payload.difficultyPool;
     }
+    if (payload.caseSourceMode !== undefined) {
+      if (
+        !isOneOf(payload.caseSourceMode, ROOM_SETTING_OPTIONS.caseSourceModes)
+      ) {
+        return { ok: false, error: '올바르지 않은 문제 출제 방식입니다.' };
+      }
+      next.caseSourceMode = payload.caseSourceMode;
+    }
 
     room.settings = next;
     this.emitState(room);
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
-  public startGame(socketId: string): ActionResult<{ roomCode: string }> {
+  public async startGame(
+    socketId: string
+  ): Promise<ActionResult<{ roomCode: string }>> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
     const { room, player } = ctx;
@@ -919,6 +1005,9 @@ export class RoomManager {
     }
     if (room.phase !== 'LOBBY') {
       return { ok: false, error: '이미 게임이 시작되었습니다.' };
+    }
+    if (room.isStartingRound) {
+      return { ok: false, error: '사건을 준비하고 있습니다. 잠시만 기다려 주세요.' };
     }
 
     const connectedHumanCount = room.players.filter(
@@ -932,24 +1021,33 @@ export class RoomManager {
       };
     }
 
-    room.currentRound = 0;
-    room.usedCaseIds.clear();
-    room.selectedCases = this.caseRepository.selectCases(
-      room.settings.totalRounds,
-      room.settings.difficultyPool
-    );
+    room.isStartingRound = true;
+    try {
+      room.currentRound = 0;
+      room.usedCaseIds.clear();
+      room.usedThemes.clear();
+      room.usedTitles.clear();
+      room.selectedCases = this.caseRepository.selectCases(
+        room.settings.totalRounds,
+        room.settings.difficultyPool
+      );
 
-    for (const p of room.players) {
-      p.score = 0;
-      p.roundScore = 0;
-      p.hintCoins = 0;
-      p.roundsSolved = 0;
-      p.firstPlaceCount = 0;
+      for (const p of room.players) {
+        p.score = 0;
+        p.roundScore = 0;
+        p.hintCoins = 0;
+        p.roundsSolved = 0;
+        p.firstPlaceCount = 0;
+      }
+
+      const started = await this.startRound(room);
+      if (started) {
+        this.emitState(room);
+      }
+      return { ok: true, data: { roomCode: room.roomCode } };
+    } finally {
+      room.isStartingRound = false;
     }
-
-    this.startRound(room);
-    this.emitState(room);
-    return { ok: true, data: { roomCode: room.roomCode } };
   }
 
   public async askQuestion(
@@ -1445,7 +1543,9 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
-  public nextRound(socketId: string): ActionResult<{ roomCode: string }> {
+  public async nextRound(
+    socketId: string
+  ): Promise<ActionResult<{ roomCode: string }>> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
     const { room, player } = ctx;
@@ -1455,6 +1555,9 @@ export class RoomManager {
     }
     if (room.phase !== 'ROUND_END') {
       return { ok: false, error: '라운드 종료 상태에서만 진행할 수 있습니다.' };
+    }
+    if (room.isStartingRound) {
+      return { ok: false, error: '다음 사건을 준비하고 있습니다. 잠시만 기다려 주세요.' };
     }
 
     if (room.currentRound >= room.settings.totalRounds) {
@@ -1487,9 +1590,16 @@ export class RoomManager {
       return { ok: true, data: { roomCode: room.roomCode } };
     }
 
-    this.startRound(room);
-    this.emitState(room);
-    return { ok: true, data: { roomCode: room.roomCode } };
+    room.isStartingRound = true;
+    try {
+      const started = await this.startRound(room);
+      if (started) {
+        this.emitState(room);
+      }
+      return { ok: true, data: { roomCode: room.roomCode } };
+    } finally {
+      room.isStartingRound = false;
+    }
   }
 
   public restartGame(socketId: string): ActionResult<{ roomCode: string }> {
@@ -1515,6 +1625,9 @@ export class RoomManager {
     room.currentRound = 0;
     room.selectedCases = [];
     room.usedCaseIds.clear();
+    room.usedThemes.clear();
+    room.usedTitles.clear();
+    room.isStartingRound = false;
     room.currentCase = null;
     room.turnOrder = [];
     room.currentTurnPlayerId = null;

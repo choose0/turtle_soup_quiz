@@ -15,6 +15,7 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
   ROOM_SETTING_OPTIONS,
+  type CaseSourceMode,
   type CoinPolicy,
   type DifficultyPool,
   type RoomSettings,
@@ -40,6 +41,17 @@ const DIFFICULTY_POOL_LABELS: Record<DifficultyPool, string> = {
   EASY: '쉬움 (30pt)',
   NORMAL: '보통 (50pt)',
   HARD: '어려움 (70pt)',
+};
+
+const CASE_SOURCE_META: Record<CaseSourceMode, { label: string; description: string }> = {
+  hybrid: {
+    label: 'AI 랜덤 생성 (추천)',
+    description: '매 라운드 테마와 난이도를 랜덤으로 출제 (한도 초과 시 저장된 사건으로 자동 전환)',
+  },
+  pool: {
+    label: '저장된 사건 팩',
+    description: 'DB 및 기본 20개 검증 사건에서 랜덤 출제',
+  },
 };
 
 export function LobbyPage({
@@ -296,6 +308,28 @@ export function LobbyPage({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Case Source Mode */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">문제 출제 방식</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.caseSourceModes.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ caseSourceMode: mode })}
+                      title={CASE_SOURCE_META[mode].description}
+                      className={settingChipClass(settings.caseSourceMode === mode, isHost)}
+                    >
+                      {CASE_SOURCE_META[mode].label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-ink/60 mt-1.5 leading-snug">
+                  {CASE_SOURCE_META[settings.caseSourceMode].description}
+                </p>
               </div>
 
               {/* Difficulty Pool */}
