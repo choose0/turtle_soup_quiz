@@ -175,6 +175,15 @@ export function LandingPage({
       ? `AI 사회자 (${aiMode})`
       : 'AI 사회자 연결 중';
 
+  const aiBadgeShort =
+    aiMode === 'gemini'
+      ? 'Gemini'
+      : aiMode === 'mock'
+      ? 'Mock'
+      : aiMode
+      ? aiMode
+      : '연결 중';
+
   return (
     <div className="relative min-h-screen flex flex-col items-center justify-center px-4 pb-10 safe-pt-lg safe-pb overflow-hidden">
       {/* Subtle misty lantern ambiance */}
@@ -187,38 +196,41 @@ export function LandingPage({
         }}
       />
 
-      {/* Top status badges */}
-      <div className="relative z-10 mb-5 flex flex-wrap items-center justify-center gap-2">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/90">
-          <Bot className="w-3.5 h-3.5 text-antique-gold" />
-          {aiBadgeLabel}
+      {/* Top status badges (single row on mobile) */}
+      <div className="relative z-10 mb-5 flex items-center justify-center gap-1.5 sm:gap-2 flex-nowrap max-w-full">
+        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/90 whitespace-nowrap shrink-0">
+          <Bot className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+          <span className="sm:hidden">{aiBadgeShort}</span>
+          <span className="hidden sm:inline">{aiBadgeLabel}</span>
         </span>
         <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium ${
+          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full walnut-panel text-[11px] font-medium whitespace-nowrap shrink-0 ${
             connected ? 'text-[#9ee0bd]' : 'text-[#f2b5bd]'
           }`}
         >
           <span
-            className={`w-2 h-2 rounded-full ${
+            className={`w-2 h-2 rounded-full shrink-0 ${
               connected ? 'bg-[#3ec480]' : 'bg-[#d94d60] animate-pulse'
             }`}
           />
-          {connected ? '사무소 연결됨' : '연결 대기 중...'}
+          <span className="sm:hidden">{connected ? '연결됨' : '대기 중'}</span>
+          <span className="hidden sm:inline">{connected ? '사무소 연결됨' : '연결 대기 중...'}</span>
         </span>
         <button
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition"
+          className="inline-flex items-center justify-center gap-1.5 p-1.5 sm:px-3 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title="화면 새로고침"
+          aria-label="화면 새로고침"
         >
           <RotateCw className={`w-3.5 h-3.5 text-antique-gold ${refreshing ? 'animate-spin' : ''}`} />
-          새로고침
+          <span className="hidden sm:inline">새로고침</span>
         </button>
         <button
           type="button"
           onClick={() => toggleSoundMuted()}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition"
+          className="inline-flex items-center justify-center gap-1.5 p-1.5 sm:px-3 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
           aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
         >
@@ -227,7 +239,7 @@ export function LandingPage({
           ) : (
             <Volume2 className="w-3.5 h-3.5 text-antique-gold" />
           )}
-          {soundMuted ? '음소거' : '효과음'}
+          <span className="hidden sm:inline">{soundMuted ? '음소거' : '효과음'}</span>
         </button>
         {(canPromptInstall || isIosInstallable) && (
           <button
@@ -239,11 +251,13 @@ export function LandingPage({
                 setShowIosInstallTip((prev) => !prev);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-antique-gold/60 bg-antique-gold/20 text-[11px] font-semibold text-parchment hover:bg-antique-gold/30 active:scale-95 transition"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full border border-antique-gold/60 bg-antique-gold/20 text-[11px] font-semibold text-parchment hover:bg-antique-gold/30 active:scale-95 transition whitespace-nowrap shrink-0"
             title="홈 화면에 앱 설치"
+            aria-label="홈 화면에 앱 설치"
           >
-            <Download className="w-3.5 h-3.5 text-antique-gold" />
-            앱 설치
+            <Download className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+            <span className="sm:hidden">설치</span>
+            <span className="hidden sm:inline">앱 설치</span>
           </button>
         )}
       </div>
@@ -269,7 +283,7 @@ export function LandingPage({
       )}
 
       {/* Main Dossier Card */}
-      <main className="relative z-10 w-full max-w-lg parchment-panel rounded-lg p-7 md:p-10 animate-fade-up">
+      <main className="relative z-10 w-full max-w-lg parchment-panel rounded-lg px-5 py-7 sm:p-8 md:p-10 animate-fade-up">
         {/* Wax Seal Emblem */}
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-16 h-16 rounded-full wax-seal flex items-center justify-center mb-4 border-2 border-antique-gold/50">
@@ -278,7 +292,7 @@ export function LandingPage({
           <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
             Detective Office
           </p>
-          <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
+          <h1 className="font-serif text-[1.42rem] min-[390px]:text-[1.6rem] sm:text-3xl md:text-4xl font-bold text-ink leading-snug tracking-tight whitespace-nowrap">
             사건 수첩과 사라진 진상
           </h1>
           <p className="text-sm sm:text-base text-ink/75 mt-2.5 leading-relaxed">
