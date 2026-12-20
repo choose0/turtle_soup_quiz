@@ -30,8 +30,8 @@ export const READING_TIME_SECONDS = 15;
 
 export const ROOM_SETTING_OPTIONS = {
   rounds: [1, 3, 5] as readonly (1 | 3 | 5)[],
-  turnSeconds: [30, 45, 60, 90] as readonly (30 | 45 | 60 | 90)[],
-  maxDeductions: [2, 3, 5] as readonly (2 | 3 | 5)[],
+  turnSeconds: [90] as readonly (90)[],
+  maxDeductions: [3] as readonly (3)[],
   coinPolicies: [
     'PER_ROUND_1',
     'PER_ROUND_2',
@@ -56,7 +56,7 @@ export const SPECTATOR_REACTIONS = [
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   totalRounds: 3,
-  turnSeconds: 45,
+  turnSeconds: 90,
   maxDeductionsPerRound: 3,
   coinPolicy: 'PER_ROUND_1',
   difficultyPool: 'ALL',

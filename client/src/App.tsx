@@ -57,6 +57,8 @@ export default function App() {
             onSendReaction={game.sendReaction}
             onForceEndRound={game.forceEndRound}
             onSkipReading={game.skipReading}
+            onPassTurn={game.passTurn}
+            onGiveUpRound={game.giveUpRound}
             onLeaveRoom={game.leaveRoom}
             onClearLastDeductionResult={game.clearLastDeductionResult}
           />

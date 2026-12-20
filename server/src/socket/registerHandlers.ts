@@ -99,6 +99,15 @@ export function registerSocketHandlers(
       safeAck(callback, { ok: true });
     });
 
+    socket.on('turn:pass', (callback) => {
+      const outcome = roomManager.passTurn(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
     socket.on('deduction:submit', async (payload, callback) => {
       const outcome = await roomManager.submitDeduction(socket.id, payload);
       if (!outcome.ok) {
@@ -143,6 +152,15 @@ export function registerSocketHandlers(
 
     socket.on('game:forceEndRound', (callback) => {
       const outcome = roomManager.forceEndRound(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:giveUp', (callback) => {
+      const outcome = roomManager.giveUpRound(socket.id);
       if (!outcome.ok) {
         safeAck(callback, { ok: false, error: outcome.error });
         return;

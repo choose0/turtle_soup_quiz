@@ -51,7 +51,7 @@ export function RoundEndPage({
   };
 
   return (
-    <div className="min-h-screen px-4 py-7 md:py-12 flex flex-col items-center">
+    <div className="min-h-screen px-4 pb-10 md:pb-12 safe-pt-lg safe-pb flex flex-col items-center">
       <div className="w-full max-w-4xl space-y-6">
         {/* Dramatic Heading Banner */}
         <header className="text-center space-y-2 animate-fade-up">
@@ -81,7 +81,7 @@ export function RoundEndPage({
               사건 진상 전문
             </div>
             <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-walnut/10 text-ink/75">
-              {roundEnd.caseItem.theme} (기본 {roundEnd.caseItem.basePoints}pt)
+              기본 {roundEnd.caseItem.basePoints}pt
             </span>
           </div>
 
@@ -125,23 +125,23 @@ export function RoundEndPage({
               <Award className="w-5 h-5 text-antique-gold" />
               라운드 점수 정산표
             </h2>
-            <span className="text-[11px] text-ink/60">추리 포인트 (피카라트 방식)</span>
+            <span className="text-xs text-ink/60">추리 포인트</span>
           </div>
 
           <div className="brass-divider mb-4" />
 
-          <div className="overflow-x-auto antique-scroll">
-            <table className="w-full text-base border-collapse min-w-[580px]">
+          <div className="overflow-x-auto antique-scroll -mx-2 px-2">
+            <table className="w-full text-base border-collapse min-w-[640px]">
               <thead>
                 <tr className="border-b-2 border-ink/20 text-sm font-serif text-ink/75">
-                  <th className="py-2 px-2 text-left">탐정</th>
-                  <th className="py-2 px-2 text-center">결과</th>
-                  <th className="py-2 px-2 text-right">기본</th>
-                  <th className="py-2 px-2 text-right">오답 감점</th>
-                  <th className="py-2 px-2 text-right">선착순</th>
-                  <th className="py-2 px-2 text-right">남은 코인</th>
-                  <th className="py-2 px-2 text-right">라운드 합계</th>
-                  <th className="py-2 px-2 text-right">누적 총점</th>
+                  <th className="py-2.5 px-3 text-left whitespace-nowrap break-keep">탐정</th>
+                  <th className="py-2.5 px-3 text-center whitespace-nowrap break-keep">결과</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">기본</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">오답 감점</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">선착순</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">남은 코인</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">라운드 합계</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap break-keep">누적 총점</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink/10">
@@ -152,7 +152,7 @@ export function RoundEndPage({
                       key={s.playerId}
                       className={isMe ? 'bg-antique-gold/10 font-medium' : 'hover:bg-walnut/[0.03]'}
                     >
-                      <td className="py-2.5 px-2 font-bold text-ink">
+                      <td className="py-2.5 px-3 font-bold text-ink whitespace-nowrap break-keep">
                         {s.nickname}
                         {isMe && (
                           <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-burgundy/15 text-burgundy">
@@ -160,7 +160,7 @@ export function RoundEndPage({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-2 text-center">
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap break-keep">
                         {s.solved ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-forest-green/15 text-forest-green text-xs font-bold">
                             <CheckCircle2 className="w-3 h-3" />
@@ -173,25 +173,25 @@ export function RoundEndPage({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-ink/80">
+                      <td className="py-2.5 px-3 text-right tabular-nums text-ink/80 whitespace-nowrap break-keep">
                         {s.solved ? `${s.basePoints}` : '-'}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-burgundy">
+                      <td className="py-2.5 px-3 text-right tabular-nums text-burgundy whitespace-nowrap break-keep">
                         {s.wrongPenalty > 0 ? `-${s.wrongPenalty}` : '0'}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-forest-green">
+                      <td className="py-2.5 px-3 text-right tabular-nums text-forest-green whitespace-nowrap break-keep">
                         {s.rankBonus > 0 ? `+${s.rankBonus}` : '0'}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-[#8a6a1c]">
+                      <td className="py-2.5 px-3 text-right tabular-nums text-[#8a6a1c] whitespace-nowrap break-keep">
                         {s.unusedCoinBonus > 0 ? `+${s.unusedCoinBonus}` : '0'}
                         {s.unusedCoins > 0 && (
                           <span className="text-[10px] text-ink/45 ml-0.5">({s.unusedCoins})</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums font-serif font-bold text-ink">
+                      <td className="py-2.5 px-3 text-right tabular-nums font-serif font-bold text-ink whitespace-nowrap break-keep">
                         +{s.roundPoints}pt
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums font-serif font-bold text-[#7a5a0d]">
+                      <td className="py-2.5 px-3 text-right tabular-nums font-serif font-bold text-[#7a5a0d] whitespace-nowrap break-keep">
                         {s.totalScore}pt
                       </td>
                     </tr>

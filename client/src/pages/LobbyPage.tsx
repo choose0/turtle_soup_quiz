@@ -85,7 +85,7 @@ export function LobbyPage({
     }`;
 
   return (
-    <div className="min-h-screen px-4 py-6 md:py-10 flex flex-col items-center">
+    <div className="min-h-screen px-4 pb-8 md:pb-10 safe-pt-lg safe-pb flex flex-col items-center">
       <div className="w-full max-w-5xl space-y-5 animate-fade-up">
         {/* Top Bar */}
         <header className="walnut-panel rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -273,44 +273,6 @@ export function LobbyPage({
                       className={settingChipClass(settings.totalRounds === r, isHost)}
                     >
                       {r}라운드
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Turn Timer */}
-              <div>
-                <p className="text-sm font-serif font-bold text-ink/85 mb-2">턴 제한시간</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {ROOM_SETTING_OPTIONS.turnSeconds.map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => void onUpdateSettings({ turnSeconds: sec })}
-                      className={settingChipClass(settings.turnSeconds === sec, isHost)}
-                    >
-                      {sec}초
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Max Deductions */}
-              <div>
-                <p className="text-sm font-serif font-bold text-ink/85 mb-2">
-                  라운드당 진상 선언 도전 횟수
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {ROOM_SETTING_OPTIONS.maxDeductions.map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => void onUpdateSettings({ maxDeductionsPerRound: cnt })}
-                      className={settingChipClass(settings.maxDeductionsPerRound === cnt, isHost)}
-                    >
-                      {cnt}회
                     </button>
                   ))}
                 </div>

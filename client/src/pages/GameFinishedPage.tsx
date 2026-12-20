@@ -74,7 +74,7 @@ export function GameFinishedPage({
   };
 
   return (
-    <div className="min-h-screen px-4 py-8 md:py-12 flex flex-col items-center">
+    <div className="min-h-screen px-4 pb-10 md:pb-12 safe-pt-lg safe-pb flex flex-col items-center">
       <div className="w-full max-w-4xl space-y-7">
         {/* Heading */}
         <header className="text-center space-y-2 animate-fade-up">

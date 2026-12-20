@@ -13,6 +13,8 @@ import { WRONG_DEDUCTION_PENALTY, type DeductionResult } from '@shared/types';
 interface DeductionModalProps {
   isOpen: boolean;
   onClose: () => void;
+  roomCode: string;
+  currentRound: number;
   deductionsLeft: number;
   maxDeductions: number;
   wrongCount: number;
@@ -26,6 +28,8 @@ interface DeductionModalProps {
 export function DeductionModal({
   isOpen,
   onClose,
+  roomCode,
+  currentRound,
   deductionsLeft,
   maxDeductions,
   wrongCount,
@@ -35,24 +39,52 @@ export function DeductionModal({
   onSubmit,
   onClearFeedback,
 }: DeductionModalProps) {
-  const [answer, setAnswer] = useState('');
+  const draftKey = `tsq-deduction-draft-${roomCode}-r${currentRound}`;
+  const [answer, setAnswer] = useState(() => {
+    try {
+      return window.localStorage.getItem(draftKey) ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const myResult = lastResult && lastResult.playerId === myPlayerId ? lastResult : null;
 
+  // Sync draft when roomCode or round changes
+  useEffect(() => {
+    try {
+      setAnswer(window.localStorage.getItem(draftKey) ?? '');
+    } catch {
+      setAnswer('');
+    }
+  }, [draftKey]);
+
   useEffect(() => {
     if (isOpen) {
       setLocalError(null);
-    }
-  }, [isOpen]);
-
-  // If the player just solved the case, keep result visible briefly and let them close easily
-  useEffect(() => {
-    if (!isOpen) {
+      try {
+        const saved = window.localStorage.getItem(draftKey);
+        if (saved !== null) {
+          setAnswer(saved);
+        }
+      } catch {
+        // ignore
+      }
+    } else {
       setSubmitting(false);
     }
-  }, [isOpen]);
+  }, [isOpen, draftKey]);
+
+  const handleAnswerChange = (val: string) => {
+    setAnswer(val);
+    try {
+      window.localStorage.setItem(draftKey, val);
+    } catch {
+      // ignore storage quota errors
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -75,6 +107,11 @@ export function DeductionModal({
       setLocalError(res.error);
     } else if (res.ok) {
       setAnswer('');
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -208,15 +245,15 @@ export function DeductionModal({
               <textarea
                 id="deduction-textarea"
                 value={answer}
-                onChange={(e) => setAnswer(e.target.value)}
+                onChange={(e) => handleAnswerChange(e.target.value)}
                 disabled={!canSubmit}
                 rows={4}
                 maxLength={600}
                 placeholder="예: 주인공은 바다거북스프를 먹어본 적이 없다는 사실을 깨닫고, 과거 난파 당시 동료들이 자신에게 먹인 것이..."
                 className="w-full rounded-md border border-ink/25 bg-[#fffdf7] px-4 py-3 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-antique-gold/60 focus:border-antique-gold disabled:bg-[#EDE2C6]/60 disabled:cursor-not-allowed resize-none leading-relaxed"
               />
-              <div className="flex items-center justify-between text-xs text-ink/60 mt-1">
-                <span>누가, 왜, 어떻게 사건이 벌어졌는지 핵심을 담아 적어주세요.</span>
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-ink/60 mt-1">
+                <span>창을 닫아도 작성 중인 내용은 임시 저장됩니다.</span>
                 <span className="tabular-nums">{answer.length} / 600</span>
               </div>
             </div>

@@ -6,6 +6,7 @@ import {
   KeyRound,
   Loader2,
   Plus,
+  RotateCw,
   Search,
   Sparkles,
 } from 'lucide-react';
@@ -37,7 +38,15 @@ export function LandingPage({
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [roomCode, setRoomCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 180);
+  };
 
   const persistNickname = (name: string) => {
     try {
@@ -103,7 +112,7 @@ export function LandingPage({
       : 'AI 사회자 연결 중';
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-center px-4 py-10 overflow-hidden">
+    <div className="relative min-h-screen flex flex-col items-center justify-center px-4 pb-10 safe-pt-lg safe-pb overflow-hidden">
       {/* Subtle misty lantern ambiance */}
       <div
         aria-hidden="true"
@@ -132,6 +141,16 @@ export function LandingPage({
           />
           {connected ? '사무소 연결됨' : '연결 대기 중...'}
         </span>
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition"
+          title="화면 새로고침"
+        >
+          <RotateCw className={`w-3.5 h-3.5 text-antique-gold ${refreshing ? 'animate-spin' : ''}`} />
+          새로고침
+        </button>
       </div>
 
       {/* Main Dossier Card */}

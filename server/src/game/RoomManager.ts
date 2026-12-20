@@ -26,6 +26,7 @@ import {
 } from '../sharedConstants.js';
 import type { AIProvider } from '../ai/AIProvider.js';
 import { MockProvider } from '../ai/MockProvider.js';
+import { validateYesNoQuestion } from '../ai/questionValidator.js';
 import {
   toPublicCaseView,
   type CaseRepository,
@@ -71,6 +72,7 @@ interface InternalRoom {
   turnOrder: string[];
   currentTurnPlayerId: string | null;
   readingEndsAt: number | null;
+  readingReadyPlayerIds: string[];
   readingTimer: NodeJS.Timeout | null;
   turnEndsAt: number | null;
   remainingTurnMs: number | null;
@@ -252,6 +254,7 @@ export class RoomManager {
       turnOrder: [...room.turnOrder],
       currentTurnPlayerId: room.currentTurnPlayerId,
       readingEndsAt: room.readingEndsAt,
+      readingReadyPlayerIds: [...room.readingReadyPlayerIds],
       turnEndsAt: room.turnEndsAt,
       isJudging: room.isJudging,
       publicQA: room.publicQA.map((entry) => ({ ...entry })),
@@ -286,6 +289,17 @@ export class RoomManager {
       room.readingTimer = null;
     }
     room.readingEndsAt = null;
+    room.readingReadyPlayerIds = [];
+  }
+
+  private areAllHumansReadingReady(room: InternalRoom): boolean {
+    const connectedHumans = room.players.filter(
+      (p) => p.isConnected && !p.isBot
+    );
+    if (connectedHumans.length === 0) return false;
+    return connectedHumans.every((p) =>
+      room.readingReadyPlayerIds.includes(p.id)
+    );
   }
 
   private startReadingPeriod(room: InternalRoom): void {
@@ -312,6 +326,7 @@ export class RoomManager {
       }
       room.readingTimer = null;
       room.readingEndsAt = null;
+      room.readingReadyPlayerIds = [];
       this.startTurnTimer(room);
       this.emitState(room);
     }, durationMs);
@@ -746,6 +761,7 @@ export class RoomManager {
       turnOrder: [],
       currentTurnPlayerId: null,
       readingEndsAt: null,
+      readingReadyPlayerIds: [],
       readingTimer: null,
       turnEndsAt: null,
       remainingTurnMs: null,
@@ -870,23 +886,9 @@ export class RoomManager {
       }
       next.totalRounds = payload.totalRounds;
     }
-    if (payload.turnSeconds !== undefined) {
-      if (!isOneOf(payload.turnSeconds, ROOM_SETTING_OPTIONS.turnSeconds)) {
-        return { ok: false, error: '올바르지 않은 턴 제한시간입니다.' };
-      }
-      next.turnSeconds = payload.turnSeconds;
-    }
-    if (payload.maxDeductionsPerRound !== undefined) {
-      if (
-        !isOneOf(
-          payload.maxDeductionsPerRound,
-          ROOM_SETTING_OPTIONS.maxDeductions
-        )
-      ) {
-        return { ok: false, error: '올바르지 않은 도전 횟수입니다.' };
-      }
-      next.maxDeductionsPerRound = payload.maxDeductionsPerRound;
-    }
+    // Turn time (90s) and max deductions (3) are fixed rules; ignore any overrides.
+    next.turnSeconds = 90;
+    next.maxDeductionsPerRound = 3;
     if (payload.coinPolicy !== undefined) {
       if (!isOneOf(payload.coinPolicy, ROOM_SETTING_OPTIONS.coinPolicies)) {
         return { ok: false, error: '올바르지 않은 코인 지급 방식입니다.' };
@@ -997,6 +999,15 @@ export class RoomManager {
       };
     }
 
+    // Zero-token server-side yes/no question check before judging or spending coin/turn
+    const validation = validateYesNoQuestion(text);
+    if (!validation.valid) {
+      console.log(
+        `[Validator] Rejected (pre-check) room=${room.roomCode} player=${player.nickname} q=${JSON.stringify(text)} reason=${JSON.stringify(validation.reason)}`
+      );
+      return { ok: false, error: validation.reason };
+    }
+
     const isSecret = Boolean(payload?.isSecret);
     if (isSecret && player.hintCoins <= 0) {
       return {
@@ -1028,6 +1039,22 @@ export class RoomManager {
         room.currentRound !== expectedRound
       ) {
         return { ok: false, error: '라운드가 이미 종료되었습니다.' };
+      }
+
+      // Safety-net: if the AI judges the question INVALID, preserve turn & hint coin
+      if (judgment.verdict === 'INVALID') {
+        console.log(
+          `[Validator] Rejected (AI INVALID) room=${room.roomCode} player=${player.nickname} q=${JSON.stringify(text)} comment=${JSON.stringify(judgment.comment)}`
+        );
+        room.isJudging = false;
+        this.resumeTurnTimer(room);
+        this.emitState(room);
+        return {
+          ok: false,
+          error:
+            judgment.comment ||
+            '예 또는 아니오로 답할 수 있는 단일 질문으로 다시 입력해 주세요.',
+        };
       }
 
       const now = Date.now();
@@ -1297,23 +1324,104 @@ export class RoomManager {
     };
   }
 
+  public passTurn(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    if (room.readingEndsAt !== null) {
+      return {
+        ok: false,
+        error: '사건을 읽는 시간에는 턴을 넘길 수 없습니다.',
+      };
+    }
+    if (room.isJudging) {
+      return {
+        ok: false,
+        error: 'AI 사회자가 판정을 진행 중입니다. 잠시 후 다시 시도해 주세요.',
+      };
+    }
+    if (player.status !== 'ACTIVE') {
+      return { ok: false, error: '현재 턴을 넘길 수 없는 상태입니다.' };
+    }
+    if (room.currentTurnPlayerId !== player.id) {
+      return { ok: false, error: '자신의 질문 턴에만 넘길 수 있습니다.' };
+    }
+
+    this.clearTurnTimer(room);
+    this.advanceTurn(room);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public giveUpRound(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    if (room.readingEndsAt !== null) {
+      return {
+        ok: false,
+        error: '사건을 읽는 시간에는 포기할 수 없습니다.',
+      };
+    }
+    if (player.isBot) {
+      return { ok: false, error: '봇은 라운드를 포기할 수 없습니다.' };
+    }
+    if (player.status !== 'ACTIVE') {
+      return { ok: false, error: '현재 라운드를 포기할 수 없는 상태입니다.' };
+    }
+
+    player.status = 'EXHAUSTED';
+    player.deductionsLeft = 0;
+
+    const endReason = this.checkRoundEndReason(room);
+    if (endReason) {
+      const roundEnd = this.finalizeRound(room, endReason);
+      this.emitState(room);
+      this.events.onRoundEnded(room.roomCode, roundEnd);
+      return { ok: true, data: { roomCode: room.roomCode } };
+    }
+
+    if (room.currentTurnPlayerId === player.id) {
+      if (room.isJudging) {
+        room.remainingTurnMs = 0;
+      } else {
+        this.advanceTurn(room);
+      }
+    }
+
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
   public skipReading(socketId: string): ActionResult<{ roomCode: string }> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
     const { room, player } = ctx;
 
-    if (!player.isHost && !room.isDevMode) {
-      return {
-        ok: false,
-        error: '방장만 사건 읽기 시간을 건너뛸 수 있습니다.',
-      };
+    if (player.isBot) {
+      return { ok: false, error: '봇은 읽기 완료를 요청할 수 없습니다.' };
     }
     if (room.phase !== 'IN_GAME' || room.readingEndsAt === null) {
       return { ok: false, error: '현재 사건 읽기 시간이 아닙니다.' };
     }
 
-    this.clearReadingTimer(room);
-    this.startTurnTimer(room);
+    if (!room.readingReadyPlayerIds.includes(player.id)) {
+      room.readingReadyPlayerIds.push(player.id);
+    }
+
+    if (this.areAllHumansReadingReady(room)) {
+      this.clearReadingTimer(room);
+      this.startTurnTimer(room);
+    }
+
     this.emitState(room);
     return { ok: true, data: { roomCode: room.roomCode } };
   }
@@ -1500,6 +1608,16 @@ export class RoomManager {
           room.remainingTurnMs = 0;
         } else {
           this.advanceTurn(room);
+        }
+      }
+
+      if (room.readingEndsAt !== null) {
+        room.readingReadyPlayerIds = room.readingReadyPlayerIds.filter(
+          (id) => id !== player.id
+        );
+        if (this.areAllHumansReadingReady(room)) {
+          this.clearReadingTimer(room);
+          this.startTurnTimer(room);
         }
       }
     }

@@ -385,6 +385,32 @@ export function useGameSocket() {
     [showError]
   );
 
+  const passTurn = useCallback(
+    () =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('turn:pass', (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
+  const giveUpRound = useCallback(
+    () =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('round:giveUp', (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
   const leaveRoom = useCallback(() => {
     // Reconnect socket cleanly so server removes/cleans room membership
     const socket = socketRef.current;
@@ -433,6 +459,8 @@ export function useGameSocket() {
     nextRound,
     restartGame,
     skipReading,
+    passTurn,
+    giveUpRound,
     leaveRoom,
   };
 }

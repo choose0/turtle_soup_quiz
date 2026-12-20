@@ -34,6 +34,12 @@ const STAMP_CONFIG: Record<
     classes: 'border-slate-clue text-slate-clue bg-slate-clue/[0.09]',
     rotation: '-2deg',
   },
+  INVALID: {
+    en: '재질문',
+    ko: '형식 오류',
+    classes: 'border-burgundy/80 text-burgundy bg-slate-clue/[0.10]',
+    rotation: '2deg',
+  },
 };
 
 export function StampBadge({ verdict, size = 'md', animate = true }: StampBadgeProps) {

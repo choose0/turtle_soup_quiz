@@ -6,6 +6,7 @@ import type {
   Verdict,
 } from '../../../shared/types.js';
 import type { AIProvider } from './AIProvider.js';
+import { validateYesNoQuestion } from './questionValidator.js';
 
 const STOP_WORDS = new Set([
   '남자',
@@ -205,6 +206,15 @@ export class MockProvider implements AIProvider {
     await delay(120);
 
     const cleanQuestion = question.trim();
+    const validation = validateYesNoQuestion(cleanQuestion);
+    if (!validation.valid) {
+      return {
+        verdict: 'INVALID',
+        isKeyClue: false,
+        comment: validation.reason,
+      };
+    }
+
     const qTokens = tokenize(cleanQuestion);
     const normalizedQ = normalizeKorean(cleanQuestion);
 

@@ -8,7 +8,7 @@
 export type Difficulty = 'EASY' | 'NORMAL' | 'HARD';
 export type DifficultyPool = 'ALL' | Difficulty;
 
-export type Verdict = 'YES' | 'NO' | 'IRRELEVANT';
+export type Verdict = 'YES' | 'NO' | 'IRRELEVANT' | 'INVALID';
 
 export type CoinPolicy = 'PER_ROUND_1' | 'PER_ROUND_2' | 'PER_GAME_2';
 
@@ -40,8 +40,8 @@ export const READING_TIME_SECONDS = 15;
 
 export const ROOM_SETTING_OPTIONS = {
   rounds: [1, 3, 5] as const,
-  turnSeconds: [30, 45, 60, 90] as const,
-  maxDeductions: [2, 3, 5] as const,
+  turnSeconds: [90] as const,
+  maxDeductions: [3] as const,
   coinPolicies: ['PER_ROUND_1', 'PER_ROUND_2', 'PER_GAME_2'] as const,
   difficultyPools: ['ALL', 'EASY', 'NORMAL', 'HARD'] as const,
 };
@@ -59,15 +59,15 @@ export type SpectatorReactionId = (typeof SPECTATOR_REACTIONS)[number]['id'];
 
 export interface RoomSettings {
   totalRounds: 1 | 3 | 5;
-  turnSeconds: 30 | 45 | 60 | 90;
-  maxDeductionsPerRound: 2 | 3 | 5;
+  turnSeconds: 90;
+  maxDeductionsPerRound: 3;
   coinPolicy: CoinPolicy;
   difficultyPool: DifficultyPool;
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   totalRounds: 3,
-  turnSeconds: 45,
+  turnSeconds: 90,
   maxDeductionsPerRound: 3,
   coinPolicy: 'PER_ROUND_1',
   difficultyPool: 'ALL',
@@ -143,6 +143,7 @@ export interface RoomState {
   turnOrder: string[];
   currentTurnPlayerId: string | null;
   readingEndsAt: number | null;
+  readingReadyPlayerIds: string[];
   turnEndsAt: number | null;
   isJudging: boolean;
   publicQA: QAEntry[];
@@ -271,6 +272,7 @@ export interface ClientToServerEvents {
     payload: { text: string; isSecret: boolean },
     callback?: (res: SocketResponse) => void
   ) => void;
+  'turn:pass': (callback?: (res: SocketResponse) => void) => void;
   'deduction:submit': (
     payload: { answer: string },
     callback?: (res: SocketResponse) => void
@@ -280,6 +282,7 @@ export interface ClientToServerEvents {
     callback?: (res: SocketResponse) => void
   ) => void;
   'game:forceEndRound': (callback?: (res: SocketResponse) => void) => void;
+  'round:giveUp': (callback?: (res: SocketResponse) => void) => void;
   'round:skipReading': (callback?: (res: SocketResponse) => void) => void;
   'game:nextRound': (callback?: (res: SocketResponse) => void) => void;
   'game:restart': (callback?: (res: SocketResponse) => void) => void;

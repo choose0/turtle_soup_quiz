@@ -18,6 +18,7 @@ interface NotebookTabsProps {
   secretNotices: SecretNotice[];
   secretEntries: QAEntry[];
   myPlayerId: string | null;
+  forcedTab?: 'public' | 'secret';
 }
 
 type TimelineItem =
@@ -40,13 +41,15 @@ export function NotebookTabs({
   secretNotices,
   secretEntries,
   myPlayerId,
+  forcedTab,
 }: NotebookTabsProps) {
-  const [activeTab, setActiveTab] = useState<'public' | 'secret'>('public');
+  const [internalTab, setInternalTab] = useState<'public' | 'secret'>('public');
+  const activeTab = forcedTab ?? internalTab;
   const [keyClueOnly, setKeyClueOnly] = useState(false);
 
   const storageKey = `turtle-soup-memo:${roomCode}:r${currentRound}`;
   const [memo, setMemo] = useState('');
-  const publicEndRef = useRef<HTMLDivElement | null>(null);
+  const publicListRef = useRef<HTMLDivElement | null>(null);
   const prevCountRef = useRef(0);
 
   // Load scratchpad memo per room+round
@@ -85,65 +88,92 @@ export function NotebookTabs({
           data,
         }));
 
-    return [...qaItems, ...noticeItems].sort((a, b) => a.createdAt - b.createdAt);
+    return [...qaItems, ...noticeItems].sort((a, b) => b.createdAt - a.createdAt);
   }, [publicQA, secretNotices, keyClueOnly]);
+
+  const sortedSecretEntries = useMemo(
+    () => [...secretEntries].sort((a, b) => b.createdAt - a.createdAt),
+    [secretEntries]
+  );
 
   const keyClueCount = useMemo(
     () => publicQA.filter((q) => q.isKeyClue).length,
     [publicQA]
   );
 
-  // Auto-scroll when a new public entry or secret notice arrives
+  // Auto-scroll to top when a new public entry or secret notice arrives (newest-first)
   useEffect(() => {
     const total = publicQA.length + secretNotices.length;
     if (total > prevCountRef.current && activeTab === 'public') {
-      publicEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      publicListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }
     prevCountRef.current = total;
   }, [publicQA.length, secretNotices.length, activeTab]);
 
   return (
-    <section className="parchment-panel rounded-md flex flex-col min-h-[380px] lg:min-h-[460px] overflow-hidden">
+    <section className="parchment-panel rounded-md flex flex-col min-h-[380px] lg:min-h-[540px] overflow-hidden">
       {/* Tab Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2 bg-[#EDE2C6]/90 border-b border-antique-gold/35">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('public')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-t-md text-sm md:text-base font-serif font-bold border transition ${
-              activeTab === 'public'
-                ? 'bg-parchment text-ink border-antique-gold/60 border-b-parchment shadow-sm -mb-[9px] pb-[11px]'
-                : 'bg-walnut/[0.06] text-ink/65 border-transparent hover:text-ink hover:bg-walnut/10'
-            }`}
-          >
-            <BookOpen className="w-4 h-4 text-antique-gold" />
-            공용 사건 수첩
-            <span className="ml-0.5 text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-ink/10 text-ink/75 tabular-nums">
-              {publicQA.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('secret')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-t-md text-sm md:text-base font-serif font-bold border transition ${
-              activeTab === 'secret'
-                ? 'bg-parchment text-ink border-antique-gold/60 border-b-parchment shadow-sm -mb-[9px] pb-[11px]'
-                : 'bg-walnut/[0.06] text-ink/65 border-transparent hover:text-ink hover:bg-walnut/10'
-            }`}
-          >
-            <Lock className="w-4 h-4 text-burgundy" />
-            개인 비밀 수첩
-            {secretEntries.length > 0 && (
-              <span className="ml-0.5 text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-burgundy/15 text-burgundy tabular-nums">
-                {secretEntries.length}
+      {!forcedTab ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2 bg-[#EDE2C6]/90 border-b border-antique-gold/35">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setInternalTab('public')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-t-md text-sm md:text-base font-serif font-bold border transition ${
+                activeTab === 'public'
+                  ? 'bg-parchment text-ink border-antique-gold/60 border-b-parchment shadow-sm -mb-[9px] pb-[11px]'
+                  : 'bg-walnut/[0.06] text-ink/65 border-transparent hover:text-ink hover:bg-walnut/10'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 text-antique-gold" />
+              공용 사건 수첩
+              <span className="ml-0.5 text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-ink/10 text-ink/75 tabular-nums">
+                {publicQA.length}
               </span>
-            )}
-          </button>
-        </div>
+            </button>
 
-        {/* Key Clue Filter Toggle (Public tab only) */}
-        {activeTab === 'public' && (
+            <button
+              type="button"
+              onClick={() => setInternalTab('secret')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-t-md text-sm md:text-base font-serif font-bold border transition ${
+                activeTab === 'secret'
+                  ? 'bg-parchment text-ink border-antique-gold/60 border-b-parchment shadow-sm -mb-[9px] pb-[11px]'
+                  : 'bg-walnut/[0.06] text-ink/65 border-transparent hover:text-ink hover:bg-walnut/10'
+              }`}
+            >
+              <Lock className="w-4 h-4 text-burgundy" />
+              개인 비밀 수첩
+              {secretEntries.length > 0 && (
+                <span className="ml-0.5 text-xs font-sans font-semibold px-2 py-0.5 rounded-full bg-burgundy/15 text-burgundy tabular-nums">
+                  {secretEntries.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Key Clue Filter Toggle (Public tab only) */}
+          {activeTab === 'public' && (
+            <button
+              type="button"
+              onClick={() => setKeyClueOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition ${
+                keyClueOnly
+                  ? 'bg-antique-gold/25 border-antique-gold text-[#6c510a] font-semibold'
+                  : 'bg-white/40 border-ink/20 text-ink/70 hover:bg-white/70'
+              }`}
+            >
+              <Filter className="w-3 h-3" />
+              핵심 단서만
+              <span className="tabular-nums opacity-80">({keyClueCount})</span>
+            </button>
+          )}
+        </div>
+      ) : activeTab === 'public' ? (
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#EDE2C6]/90 border-b border-antique-gold/35">
+          <span className="inline-flex items-center gap-1.5 font-serif font-bold text-sm text-ink">
+            <BookOpen className="w-4 h-4 text-antique-gold" />
+            공용 사건 수첩 ({publicQA.length})
+          </span>
           <button
             type="button"
             onClick={() => setKeyClueOnly((v) => !v)}
@@ -157,12 +187,15 @@ export function NotebookTabs({
             핵심 단서만
             <span className="tabular-nums opacity-80">({keyClueCount})</span>
           </button>
-        )}
-      </div>
+        </div>
+      ) : null}
 
       {/* Body */}
       {activeTab === 'public' ? (
-        <div className="flex-1 overflow-y-auto antique-scroll p-3.5 md:p-4 space-y-3 max-h-[54vh] lg:max-h-[520px]">
+        <div
+          ref={publicListRef}
+          className="flex-1 overflow-y-auto antique-scroll p-3.5 md:p-4 space-y-3 max-h-[64vh] lg:max-h-[620px]"
+        >
           {timeline.length === 0 ? (
             <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-center text-ink/55 px-4">
               <ScrollText className="w-10 h-10 mb-3 text-antique-gold/60" />
@@ -251,10 +284,9 @@ export function NotebookTabs({
               );
             })
           )}
-          <div ref={publicEndRef} />
         </div>
       ) : (
-        <div className="flex-1 flex flex-col gap-4 p-3.5 md:p-4 overflow-y-auto antique-scroll max-h-[54vh] lg:max-h-[520px]">
+        <div className="flex-1 flex flex-col gap-4 p-3.5 md:p-4 overflow-y-auto antique-scroll max-h-[64vh] lg:max-h-[620px]">
           {/* Secret QA section */}
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -265,7 +297,7 @@ export function NotebookTabs({
               <span className="text-xs text-ink/60">나에게만 보입니다</span>
             </div>
 
-            {secretEntries.length === 0 ? (
+            {sortedSecretEntries.length === 0 ? (
               <div className="rounded-md border border-dashed border-ink/25 bg-[#EDE2C6]/50 p-4 text-center text-sm text-ink/65 leading-relaxed">
                 아직 사용한 비밀 질문이 없습니다.
                 <br />
@@ -273,7 +305,7 @@ export function NotebookTabs({
               </div>
             ) : (
               <div className="space-y-3">
-                {secretEntries.map((entry) => (
+                {sortedSecretEntries.map((entry) => (
                   <article
                     key={`secret-${entry.id}`}
                     className={`rounded-md p-3.5 border-2 border-dashed ${

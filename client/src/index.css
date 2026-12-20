@@ -33,6 +33,7 @@
     color: var(--color-ink);
     font-size: 1rem;
     line-height: 1.65;
+    word-break: keep-all;
     background-color: var(--color-walnut-deep);
     background-image:
       radial-gradient(ellipse 90% 60% at 50% 0%, rgba(197, 155, 39, 0.14), transparent 65%),
@@ -49,6 +50,20 @@
     background-attachment: fixed;
     font-family: 'Noto Sans KR', system-ui, sans-serif;
   }
+}
+
+/* --- Safe-Area Helpers (PWA Standalone) --- */
+
+.safe-pt {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+.safe-pt-lg {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1.5rem);
+}
+
+.safe-pb {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
 }
 
 /* --- Parchment & Salon Surface Styles --- */
