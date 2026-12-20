@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: turtle-soup-quiz
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /api/health
+    buildCommand: npm --prefix server ci --include=dev && npm --prefix client ci --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AI_MODE
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: ENABLE_DEV_MODE
+        value: "false"
+      - key: SUPABASE_URL
+        value: https://dtwlarxqeckkgguckoyh.supabase.co
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
