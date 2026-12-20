@@ -34,9 +34,84 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html, body {
+        margin: 0;
+        background-color: #2B2118;
+      }
+      .boot-splash {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(ellipse 65% 45% at 50% 35%, #3f3023 0%, #2B2118 65%, #1e1610 100%);
+        color: #F4ECD8;
+        font-family: "Noto Serif KR", Georgia, serif;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      .boot-splash-icon {
+        width: 96px;
+        height: 96px;
+        border-radius: 22px;
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(197, 155, 39, 0.35);
+        margin-bottom: 22px;
+        animation: boot-pulse 2.2s ease-in-out infinite;
+      }
+      .boot-splash-kicker {
+        font-size: 11px;
+        letter-spacing: 0.3em;
+        text-transform: uppercase;
+        color: #C59B27;
+        margin: 0 0 8px;
+        font-weight: 600;
+      }
+      .boot-splash-title {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #F4ECD8;
+        margin: 0 0 22px;
+        word-break: keep-all;
+      }
+      .boot-splash-bar {
+        width: 140px;
+        height: 2px;
+        border-radius: 999px;
+        background: rgba(244, 236, 216, 0.14);
+        overflow: hidden;
+        position: relative;
+      }
+      .boot-splash-bar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 45%;
+        background: linear-gradient(90deg, transparent, #C59B27, #f0ce6e, transparent);
+        animation: boot-slide 1.25s ease-in-out infinite;
+      }
+      @keyframes boot-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.96; }
+        50% { transform: scale(1.03); opacity: 1; }
+      }
+      @keyframes boot-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+    </style>
   </head>
   <body class="bg-walnut text-ink font-sans antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-splash" role="status" aria-label="사건 수첩을 여는 중">
+        <img class="boot-splash-icon" src="/icons/icon-192.png" alt="사건 수첩과 사라진 진상" width="96" height="96" />
+        <p class="boot-splash-kicker">Detective Office</p>
+        <h1 class="boot-splash-title">사건 수첩과 사라진 진상</h1>
+        <div class="boot-splash-bar" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
