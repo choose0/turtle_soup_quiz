@@ -288,6 +288,32 @@ export function useGameSocket() {
     [showError]
   );
 
+  const addBot = useCallback(
+    () =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('room:addBot', (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
+  const removeBot = useCallback(
+    (botId: string) =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('room:removeBot', { botId }, (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
   const startGame = useCallback(
     () =>
       new Promise<SocketResponse>((resolve) => {
@@ -411,6 +437,19 @@ export function useGameSocket() {
     [showError]
   );
 
+  const revealHint = useCallback(
+    () =>
+      new Promise<SocketResponse>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) return resolve({ ok: false, error: '연결 없음' });
+        socket.emit('round:revealHint', (res) => {
+          if (!res.ok && res.error) showError(res.error);
+          resolve(res);
+        });
+      }),
+    [showError]
+  );
+
   const leaveRoom = useCallback(() => {
     // Reconnect socket cleanly so server removes/cleans room membership
     const socket = socketRef.current;
@@ -451,6 +490,8 @@ export function useGameSocket() {
     createRoom,
     joinRoom,
     updateSettings,
+    addBot,
+    removeBot,
     startGame,
     askQuestion,
     submitDeduction,
@@ -461,6 +502,7 @@ export function useGameSocket() {
     skipReading,
     passTurn,
     giveUpRound,
+    revealHint,
     leaveRoom,
   };
 }

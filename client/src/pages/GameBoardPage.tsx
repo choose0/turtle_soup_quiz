@@ -11,6 +11,7 @@ import {
   Feather,
   Flag,
   Home,
+  Lightbulb,
   Lock,
   Scale,
   ScrollText,
@@ -66,6 +67,7 @@ interface GameBoardPageProps {
   onSkipReading: () => Promise<{ ok: boolean; error?: string }>;
   onPassTurn: () => Promise<{ ok: boolean; error?: string }>;
   onGiveUpRound: () => Promise<{ ok: boolean; error?: string }>;
+  onRevealHint: () => Promise<{ ok: boolean; error?: string }>;
   onLeaveRoom: () => void;
   onClearLastDeductionResult: () => void;
 }
@@ -107,6 +109,7 @@ export function GameBoardPage({
   onSkipReading,
   onPassTurn,
   onGiveUpRound,
+  onRevealHint,
   onLeaveRoom,
   onClearLastDeductionResult,
 }: GameBoardPageProps) {
@@ -117,6 +120,7 @@ export function GameBoardPage({
   const [submittingQuestion, setSubmittingQuestion] = useState(false);
   const [passingTurn, setPassingTurn] = useState(false);
   const [skippingReading, setSkippingReading] = useState(false);
+  const [revealingHint, setRevealingHint] = useState(false);
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
@@ -313,6 +317,31 @@ export function GameBoardPage({
     await onForceEndRound();
   };
 
+  const totalWrongDeductions = roomState.players.reduce(
+    (sum, p) => sum + p.wrongDeductionsThisRound,
+    0
+  );
+  const revealedHints = roomState.revealedHints ?? [];
+  const hasRevealedHint = revealedHints.length > 0;
+  const isHintUnlocked =
+    !isReading &&
+    !hasRevealedHint &&
+    (publicQA.length >= 6 || totalWrongDeductions >= 2);
+
+  const handleRevealHintClick = async () => {
+    if (!isHintUnlocked || revealingHint) return;
+    const confirmed = window.confirm(
+      '사건의 핵심 요소 하나를 모든 탐정에게 힌트로 공개할까요?'
+    );
+    if (!confirmed) return;
+    setRevealingHint(true);
+    const res = await onRevealHint();
+    setRevealingHint(false);
+    if (res.ok) {
+      playPaper();
+    }
+  };
+
   const handleGiveUpClick = async () => {
     const confirmed = window.confirm(
       '이번 라운드를 포기할까요? 포기하면 이번 라운드는 0점으로 처리됩니다.'
@@ -482,24 +511,70 @@ export function GameBoardPage({
           {currentCase.problemText}
         </p>
 
-        {/* Action Footer: [진상 선언] aligned right, directly below [정답 확인] */}
+        {/* Revealed Shared Hint Card */}
+        {revealedHints.length > 0 && (
+          <div className="mt-4 rounded-md border border-antique-gold/65 bg-antique-gold/15 px-4 py-3 animate-fade-up">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#7a5a0d] mb-1">
+              <Lightbulb className="w-4 h-4 text-antique-gold" />
+              공개된 핵심 힌트
+            </div>
+            <ul className="space-y-1 text-sm sm:text-base text-ink/90 font-medium leading-snug">
+              {revealedHints.map((hint, idx) => (
+                <li key={idx}>{hint}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Action Footer: [힌트] + [진상 선언] */}
         {!isSpectator && (
           <div className="mt-5 pt-4 border-t border-ink/15 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs sm:text-sm text-ink/65">
               진상을 깨달았다면 내 턴이 아니어도 언제든 선언할 수 있습니다.
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                onClearLastDeductionResult();
-                setDeductionOpen(true);
-              }}
-              disabled={isExhausted || isReading}
-              className="ml-auto inline-flex items-center gap-2 px-5 py-2.5 rounded-md wax-seal text-parchment font-serif font-bold text-sm sm:text-base hover:brightness-110 active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed shadow"
-            >
-              <Scale className="w-4 h-4" />
-              진상 선언
-            </button>
+            <div className="ml-auto flex items-center gap-2">
+              {!isExhausted && (
+                hasRevealedHint ? (
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-antique-gold/45 bg-antique-gold/15 text-[#7a5a0d] text-xs sm:text-sm font-semibold">
+                    <Lightbulb className="w-4 h-4" />
+                    힌트 공개됨
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleRevealHintClick}
+                    disabled={!isHintUnlocked || revealingHint}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border text-xs sm:text-sm font-bold transition ${
+                      isHintUnlocked
+                        ? 'border-antique-gold bg-antique-gold/25 text-[#5c4308] hover:bg-antique-gold/35 active:scale-[0.98]'
+                        : 'border-ink/20 bg-walnut/[0.05] text-ink/45 cursor-not-allowed'
+                    }`}
+                    title={
+                      isHintUnlocked
+                        ? '핵심 진상 요소 하나를 전원에게 힌트로 공개합니다'
+                        : `공개 질문 6개(현재 ${publicQA.length}개) 또는 진상 오답 2회(현재 ${totalWrongDeductions}회) 후 열립니다`
+                    }
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                    {isHintUnlocked
+                      ? '힌트'
+                      : `힌트 (${Math.max(0, 6 - publicQA.length)}질문 남음)`}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClearLastDeductionResult();
+                  setDeductionOpen(true);
+                }}
+                disabled={isExhausted || isReading}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md wax-seal text-parchment font-serif font-bold text-sm sm:text-base hover:brightness-110 active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed shadow"
+              >
+                <Scale className="w-4 h-4" />
+                진상 선언
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -655,11 +730,11 @@ export function GameBoardPage({
                 <Home className="w-4 h-4 text-antique-gold" />
                 홈으로
               </button>
-              <span className="inline-flex h-10 items-center gap-1.5 px-3.5 rounded-md border border-[#e3c46a]/60 bg-gradient-to-b from-[#d8b347] to-[#a9811d] text-ink shadow-inner shrink-0">
-                <span className="text-[11px] font-bold tracking-wider text-ink/75">라운드</span>
-                <span className="font-serif text-base font-extrabold tabular-nums leading-none">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#e3c46a]/60 bg-gradient-to-b from-[#d8b347] to-[#a9811d] text-ink shadow-inner text-xs sm:text-sm leading-none shrink-0">
+                <span className="font-semibold text-ink/80">라운드</span>
+                <span className="font-serif font-bold tabular-nums">
                   {roomState.currentRound}
-                  <span className="mx-1 font-normal text-ink/55">/</span>
+                  <span className="mx-0.5 font-normal text-ink/55">/</span>
                   {roomState.totalRounds}
                 </span>
               </span>

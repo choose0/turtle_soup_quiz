@@ -116,6 +116,7 @@ interface InternalRoom {
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   solvedOrder: string[];
+  revealedHints: string[];
   lies: LieDisclosureEntry[];
 }
 
@@ -292,6 +293,10 @@ export class RoomManager {
       publicQA: room.publicQA.map((entry) => ({ ...entry })),
       secretNotices: room.secretNotices.map((notice) => ({ ...notice })),
       solvedOrder: [...room.solvedOrder],
+      revealedHints: [...room.revealedHints],
+      totalTruthPoints: room.currentCase
+        ? room.currentCase.requiredTruthPoints.length
+        : 0,
     };
   }
 
@@ -774,6 +779,7 @@ export class RoomManager {
     room.publicQA = [];
     room.secretNotices = [];
     room.solvedOrder = [];
+    room.revealedHints = [];
     room.lies = [];
 
     const coinReset = getCoinsForRound(room.settings.coinPolicy, isFirstRound);
@@ -894,6 +900,7 @@ export class RoomManager {
       publicQA: [],
       secretNotices: [],
       solvedOrder: [],
+      revealedHints: [],
       lies: [],
     };
 
@@ -1046,6 +1053,91 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
+  public addBot(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 봇을 추가할 수 있습니다.' };
+    }
+    if (room.phase !== 'LOBBY') {
+      return { ok: false, error: '대기실에서만 봇을 추가할 수 있습니다.' };
+    }
+    if (room.players.length >= MAX_PLAYERS) {
+      return {
+        ok: false,
+        error: `방 인원이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`,
+      };
+    }
+
+    const botNamePool = [
+      '왓슨 봇',
+      '허드슨 봇',
+      '레스트레이드 봇',
+      '마이크로프트 봇',
+      '애들러 봇',
+      '토비 봇',
+      '모리아티 봇',
+    ];
+    const usedNames = new Set(
+      room.players.map((p) => p.nickname.toLowerCase())
+    );
+    const botName =
+      botNamePool.find((name) => !usedNames.has(name.toLowerCase())) ??
+      `탐정 봇 ${room.players.filter((p) => p.isBot).length + 1}`;
+    const botId = `bot-${room.roomCode}-${crypto.randomBytes(2).toString('hex')}`;
+
+    room.players.push({
+      id: botId,
+      socketId: `bot-socket-${botId}`,
+      nickname: botName,
+      isHost: false,
+      isBot: true,
+      isConnected: true,
+      score: 0,
+      roundScore: 0,
+      hintCoins: 0,
+      deductionsLeft: room.settings.maxDeductionsPerRound,
+      wrongDeductionsThisRound: 0,
+      status: 'ACTIVE',
+      solveRank: null,
+      solvedAt: null,
+      roundsSolved: 0,
+      firstPlaceCount: 0,
+    });
+
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public removeBot(
+    socketId: string,
+    payload: { botId: string }
+  ): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 봇을 제거할 수 있습니다.' };
+    }
+    if (room.phase !== 'LOBBY') {
+      return { ok: false, error: '대기실에서만 봇을 제거할 수 있습니다.' };
+    }
+
+    const botIndex = room.players.findIndex(
+      (p) => p.id === payload?.botId && p.isBot
+    );
+    if (botIndex === -1) {
+      return { ok: false, error: '해당 봇을 찾을 수 없습니다.' };
+    }
+
+    room.players.splice(botIndex, 1);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
   public async startGame(
     socketId: string
   ): Promise<ActionResult<{ roomCode: string }>> {
@@ -1066,11 +1158,20 @@ export class RoomManager {
     const connectedHumanCount = room.players.filter(
       (p) => p.isConnected && !p.isBot
     ).length;
-    const minRequired = room.isDevMode ? 1 : MIN_PLAYERS_MULTIPLAYER;
-    if (connectedHumanCount < minRequired) {
+    const totalParticipantCount = room.players.filter(
+      (p) => p.isConnected || p.isBot
+    ).length;
+    if (connectedHumanCount < 1) {
       return {
         ok: false,
-        error: `게임을 시작하려면 최소 ${minRequired}명의 탐정이 필요합니다.`,
+        error: '게임을 시작하려면 최소 1명의 탐정이 필요합니다.',
+      };
+    }
+    const minRequired = room.isDevMode ? 1 : MIN_PLAYERS_MULTIPLAYER;
+    if (totalParticipantCount < minRequired) {
+      return {
+        ok: false,
+        error: `게임을 시작하려면 최소 ${minRequired}명(봇 포함)이 필요합니다.`,
       };
     }
 
@@ -1584,6 +1685,48 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
+  public revealHint(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    if (room.readingEndsAt !== null) {
+      return { ok: false, error: '사건을 읽는 시간에는 힌트를 열 수 없습니다.' };
+    }
+    if (player.status !== 'ACTIVE') {
+      return { ok: false, error: '현재 힌트를 요청할 수 없는 상태입니다.' };
+    }
+    if (room.revealedHints.length >= 1) {
+      return { ok: false, error: '이번 라운드의 힌트는 이미 공개되었습니다.' };
+    }
+
+    const totalWrongDeductions = room.players.reduce(
+      (sum, p) => sum + p.wrongDeductionsThisRound,
+      0
+    );
+    const unlocked = room.publicQA.length >= 6 || totalWrongDeductions >= 2;
+    if (!unlocked) {
+      return {
+        ok: false,
+        error: `힌트는 공개 질문 6개(현재 ${room.publicQA.length}개) 또는 진상 오답 2회(현재 ${totalWrongDeductions}회) 이후에 열 수 있습니다.`,
+      };
+    }
+
+    const nextHint = room.currentCase.requiredTruthPoints.find(
+      (pt) => !room.revealedHints.includes(pt)
+    );
+    if (!nextHint) {
+      return { ok: false, error: '공개할 수 있는 힌트가 없습니다.' };
+    }
+
+    room.revealedHints.push(nextHint);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
   public skipReading(socketId: string): ActionResult<{ roomCode: string }> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
@@ -1721,6 +1864,7 @@ export class RoomManager {
     room.publicQA = [];
     room.secretNotices = [];
     room.solvedOrder = [];
+    room.revealedHints = [];
     room.lies = [];
 
     // Drop players who disconnected during the previous match

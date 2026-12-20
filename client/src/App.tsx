@@ -77,6 +77,8 @@ export default function App() {
             roomState={game.roomState}
             myPlayerId={game.myPlayerId}
             onUpdateSettings={game.updateSettings}
+            onAddBot={game.addBot}
+            onRemoveBot={game.removeBot}
             onStartGame={game.startGame}
             onLeaveRoom={game.leaveRoom}
           />
@@ -99,6 +101,7 @@ export default function App() {
             onSkipReading={game.skipReading}
             onPassTurn={game.passTurn}
             onGiveUpRound={game.giveUpRound}
+            onRevealHint={game.revealHint}
             onLeaveRoom={game.leaveRoom}
             onClearLastDeductionResult={game.clearLastDeductionResult}
           />

@@ -157,6 +157,8 @@ export interface RoomState {
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   solvedOrder: string[];
+  revealedHints: string[];
+  totalTruthPoints: number;
 }
 
 // --- QA & Deduction Types ---
@@ -285,6 +287,11 @@ export interface ClientToServerEvents {
     payload: Partial<RoomSettings>,
     callback?: (res: SocketResponse) => void
   ) => void;
+  'room:addBot': (callback?: (res: SocketResponse) => void) => void;
+  'room:removeBot': (
+    payload: { botId: string },
+    callback?: (res: SocketResponse) => void
+  ) => void;
   'game:start': (callback?: (res: SocketResponse) => void) => void;
   'turn:askQuestion': (
     payload: { text: string; isSecret: boolean },
@@ -302,6 +309,7 @@ export interface ClientToServerEvents {
   'game:forceEndRound': (callback?: (res: SocketResponse) => void) => void;
   'round:giveUp': (callback?: (res: SocketResponse) => void) => void;
   'round:skipReading': (callback?: (res: SocketResponse) => void) => void;
+  'round:revealHint': (callback?: (res: SocketResponse) => void) => void;
   'game:nextRound': (callback?: (res: SocketResponse) => void) => void;
   'game:restart': (callback?: (res: SocketResponse) => void) => void;
 }

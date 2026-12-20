@@ -68,6 +68,24 @@ export function registerSocketHandlers(
       safeAck(callback, { ok: true });
     });
 
+    socket.on('room:addBot', (callback) => {
+      const outcome = roomManager.addBot(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('room:removeBot', (payload, callback) => {
+      const outcome = roomManager.removeBot(socket.id, payload ?? { botId: '' });
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
     socket.on('game:start', async (callback) => {
       const outcome = await roomManager.startGame(socket.id);
       if (!outcome.ok) {
@@ -170,6 +188,15 @@ export function registerSocketHandlers(
 
     socket.on('round:skipReading', (callback) => {
       const outcome = roomManager.skipReading(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:revealHint', (callback) => {
+      const outcome = roomManager.revealHint(socket.id);
       if (!outcome.ok) {
         safeAck(callback, { ok: false, error: outcome.error });
         return;

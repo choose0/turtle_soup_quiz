@@ -8,6 +8,7 @@ import {
   Home,
   Link2,
   Play,
+  Plus,
   QrCode,
   Settings2,
   Share2,
@@ -32,6 +33,8 @@ interface LobbyPageProps {
   roomState: RoomState;
   myPlayerId: string | null;
   onUpdateSettings: (patch: Partial<RoomSettings>) => Promise<{ ok: boolean; error?: string }>;
+  onAddBot: () => Promise<{ ok: boolean; error?: string }>;
+  onRemoveBot: (botId: string) => Promise<{ ok: boolean; error?: string }>;
   onStartGame: () => Promise<{ ok: boolean; error?: string }>;
   onLeaveRoom: () => void;
 }
@@ -70,6 +73,8 @@ export function LobbyPage({
   roomState,
   myPlayerId,
   onUpdateSettings,
+  onAddBot,
+  onRemoveBot,
   onStartGame,
   onLeaveRoom,
 }: LobbyPageProps) {
@@ -218,15 +223,29 @@ export function LobbyPage({
         {/* Main 2-column grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Detective Cards */}
-          <section className="lg:col-span-7 parchment-panel dossier-frame rounded-lg p-5 md:p-6 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
+          <section className="lg:col-span-7 parchment-panel rounded-lg p-5 md:p-6 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-3">
               <h2 className="font-serif text-lg font-bold text-ink flex items-center gap-2">
                 <Users className="w-5 h-5 text-antique-gold" />
                 입장한 탐정들
               </h2>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-walnut/10 text-ink tabular-nums">
-                {roomState.players.length} / {MAX_PLAYERS}명
-              </span>
+              <div className="flex items-center gap-2">
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => void onAddBot()}
+                    disabled={roomState.players.length >= MAX_PLAYERS}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-clue/40 bg-slate-clue/10 text-ink/85 hover:bg-slate-clue/20 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="API 토큰을 쓰지 않는 Mock 봇을 추가합니다"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-antique-gold" />
+                    봇 추가
+                  </button>
+                )}
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-walnut/10 text-ink tabular-nums">
+                  {roomState.players.length} / {MAX_PLAYERS}명
+                </span>
+              </div>
             </div>
 
             <div className="brass-divider mb-4" />
@@ -291,6 +310,17 @@ export function LobbyPage({
                         )}
                       </p>
                     </div>
+                    {isHost && isBot && (
+                      <button
+                        type="button"
+                        onClick={() => void onRemoveBot(player.id)}
+                        className="p-1.5 rounded text-ink/45 hover:text-burgundy hover:bg-burgundy/10 transition shrink-0"
+                        title={`${player.nickname} 제거`}
+                        aria-label={`${player.nickname} 제거`}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -314,7 +344,7 @@ export function LobbyPage({
             <p className="text-xs text-ink/60 mt-4 pt-3 border-t border-ink/10">
               {roomState.isDevMode
                 ? '개발자 모드에서는 왓슨 봇과 함께 즉시 게임을 시작할 수 있습니다.'
-                : '방 코드를 친구에게 공유해 최소 2명 이상 모이면 사건을 시작할 수 있습니다.'}
+                : '친구를 초대하거나 봇 추가 버튼으로 봇을 넣어 2명 이상 모이면 시작할 수 있습니다.'}
             </p>
           </section>
 
