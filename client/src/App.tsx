@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
-import { AlertCircle, Loader2, WifiOff, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Home, Loader2, WifiOff, X } from 'lucide-react';
+import { useBackTrap } from './hooks/useBackTrap';
 import { useGameSocket } from './hooks/useGameSocket';
+import './utils/bgm';
 import { playCorrect, playEnvelopeReveal, playReaction, playWrong } from './utils/sound';
 import { LandingPage } from './pages/LandingPage';
 import { LobbyPage } from './pages/LobbyPage';
@@ -10,9 +12,20 @@ import { GameFinishedPage } from './pages/GameFinishedPage';
 
 export default function App() {
   const game = useGameSocket();
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   const me = game.roomState?.players.find((p) => p.id === game.myPlayerId) ?? null;
   const isHost = Boolean(me?.isHost);
+
+  useBackTrap(Boolean(game.roomState) && !showLeaveConfirm, 'room-leave', () => {
+    setShowLeaveConfirm(true);
+  });
+
+  useEffect(() => {
+    if (!game.roomState && showLeaveConfirm) {
+      setShowLeaveConfirm(false);
+    }
+  }, [game.roomState, showLeaveConfirm]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -204,6 +217,55 @@ export default function App() {
               <span className="text-[11px] font-medium text-parchment/90">{r.playerNickname}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Back Button Leave Room Confirm Modal */}
+      {showLeaveConfirm && game.roomState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-confirm-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => setShowLeaveConfirm(false)}
+        >
+          <div
+            className="w-full max-w-sm walnut-panel rounded-lg p-6 border border-antique-gold/55 shadow-2xl space-y-4 animate-fade-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 text-parchment">
+              <div className="w-9 h-9 rounded-full bg-antique-gold/15 border border-antique-gold/40 flex items-center justify-center shrink-0">
+                <Home className="w-4 h-4 text-antique-gold" />
+              </div>
+              <h2 id="leave-confirm-title" className="font-serif font-bold text-lg">
+                사무소에서 나가시겠습니까?
+              </h2>
+            </div>
+            <p className="text-sm text-parchment/80 leading-relaxed">
+              {game.roomState.phase === 'LOBBY'
+                ? '현재 대기실에서 나가 홈 화면으로 돌아갑니다.'
+                : '진행 중인 사건에서 나가 홈 화면으로 돌아갑니다.'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="px-4 py-2 rounded border border-parchment/30 bg-white/5 text-parchment text-sm font-medium hover:bg-white/15 transition"
+              >
+                계속 진행
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  game.leaveRoom();
+                }}
+                className="px-4 py-2 rounded bg-burgundy text-parchment border border-[#f3a6b0]/40 text-sm font-bold hover:brightness-110 transition"
+              >
+                홈으로 나가기
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

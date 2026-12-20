@@ -6,6 +6,7 @@ import {
   FlaskConical,
   KeyRound,
   Loader2,
+  Music,
   Plus,
   RotateCw,
   Search,
@@ -15,6 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  isBgmMuted,
+  subscribeBgmMuted,
+  toggleBgmMuted,
+} from '../utils/bgm';
 import {
   isSoundMuted,
   subscribeSoundMuted,
@@ -65,12 +71,14 @@ export function LandingPage({
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
+  const [bgmMuted, setBgmMutedState] = useState(() => isBgmMuted());
   const [localError, setLocalError] = useState<string | null>(null);
   const [showIosInstallTip, setShowIosInstallTip] = useState(false);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const { canPromptInstall, isIosInstallable, promptInstall } = usePWAInstall();
 
   useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
+  useEffect(() => subscribeBgmMuted(setBgmMutedState), []);
 
   useEffect(() => {
     if (mode === 'join' && roomCode) {
@@ -197,14 +205,14 @@ export function LandingPage({
       />
 
       {/* Top status badges (compact single row with labels on mobile) */}
-      <div className="relative z-10 mb-5 flex items-center justify-center gap-1 sm:gap-2 flex-nowrap max-w-full">
-        <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/90 whitespace-nowrap shrink-0">
+      <div className="relative z-10 mb-5 flex items-center justify-center gap-1 sm:gap-2 flex-nowrap max-w-full overflow-x-auto no-scrollbar px-1">
+        <span className="inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium text-parchment/90 whitespace-nowrap shrink-0">
           <Bot className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold shrink-0" />
           <span className="sm:hidden">{aiBadgeShort}</span>
           <span className="hidden sm:inline">{aiBadgeLabel}</span>
         </span>
         <span
-          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ${
             connected ? 'text-[#9ee0bd]' : 'text-[#f2b5bd]'
           }`}
         >
@@ -220,7 +228,7 @@ export function LandingPage({
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title="화면 새로고침"
           aria-label="화면 새로고침"
         >
@@ -230,7 +238,7 @@ export function LandingPage({
         <button
           type="button"
           onClick={() => toggleSoundMuted()}
-          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
           aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
         >
@@ -239,7 +247,22 @@ export function LandingPage({
           ) : (
             <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold" />
           )}
-          {soundMuted ? '음소거' : '효과음'}
+          <span className="sm:hidden">{soundMuted ? '무음' : '효과'}</span>
+          <span className="hidden sm:inline">{soundMuted ? '음소거' : '효과음'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleBgmMuted()}
+          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
+          title={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
+          aria-label={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
+        >
+          <Music
+            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+              bgmMuted ? 'text-parchment/45' : 'text-antique-gold'
+            }`}
+          />
+          <span className={bgmMuted ? 'text-parchment/55' : ''}>BGM</span>
         </button>
         {(canPromptInstall || isIosInstallable) && (
           <button

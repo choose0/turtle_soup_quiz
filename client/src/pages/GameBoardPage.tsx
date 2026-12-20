@@ -13,6 +13,7 @@ import {
   Home,
   Lightbulb,
   Lock,
+  Music,
   Scale,
   ScrollText,
   Send,
@@ -37,11 +38,17 @@ import {
   type SpectatorReactionId,
 } from '@shared/types';
 import type { TruthRevealPayload } from '../hooks/useGameSocket';
+import { useBackTrap } from '../hooks/useBackTrap';
 import { DeductionModal } from '../components/DeductionModal';
 import { NotebookTabs } from '../components/NotebookTabs';
 import { PlayerSidebar } from '../components/PlayerSidebar';
 import { StampBadge } from '../components/StampBadge';
 import { TimerBar } from '../components/TimerBar';
+import {
+  isBgmMuted,
+  subscribeBgmMuted,
+  toggleBgmMuted,
+} from '../utils/bgm';
 import {
   isSoundMuted,
   playCoin,
@@ -124,10 +131,15 @@ export function GameBoardPage({
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
+
+  useBackTrap(mobilePlayersOpen, 'players-drawer', () => setMobilePlayersOpen(false));
+  useBackTrap(deductionOpen, 'deduction-modal', () => setDeductionOpen(false));
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
+  const [bgmMuted, setBgmMutedState] = useState(() => isBgmMuted());
   const [readingNow, setReadingNow] = useState(() => Date.now());
 
   useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
+  useEffect(() => subscribeBgmMuted(setBgmMutedState), []);
 
   // Prominent QA Answer Alert Toast & Mobile Unread Dots
   const [qaAlert, setQaAlert] = useState<QAAlertState | null>(null);
@@ -755,6 +767,19 @@ export function GameBoardPage({
               >
                 <Users className="w-4 h-4 text-antique-gold" />
                 탐정단 ({roomState.players.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleBgmMuted()}
+                className="inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded border border-parchment/25 bg-black/25 text-parchment/85 hover:text-parchment hover:bg-white/10 transition shrink-0"
+                title={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
+                aria-label={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
+              >
+                <Music
+                  className={`w-4 h-4 ${
+                    bgmMuted ? 'text-parchment/40' : 'text-antique-gold'
+                  }`}
+                />
               </button>
               <button
                 type="button"

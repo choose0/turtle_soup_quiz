@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { useBackTrap } from '../hooks/useBackTrap';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
@@ -82,6 +83,8 @@ export function LobbyPage({
   const [linkCopied, setLinkCopied] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [starting, setStarting] = useState(false);
+
+  useBackTrap(showQrModal, 'lobby-qr', () => setShowQrModal(false));
 
   const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(roomState.roomCode)}`;
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
