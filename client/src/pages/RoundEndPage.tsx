@@ -59,7 +59,7 @@ export function RoundEndPage({
             <MailOpen className="w-7 h-7 text-parchment" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.26em] text-antique-gold">
-            Round {roundEnd.round} / {roundEnd.totalRounds} · Case Closed
+            Round {roundEnd.round} / {roundEnd.totalRounds} — Case Closed
           </p>
           <h1 className="font-serif text-2xl sm:text-3xl md:text-4xl font-bold text-parchment drop-shadow">
             “수수께끼는 모두 풀렸네!”
@@ -81,7 +81,7 @@ export function RoundEndPage({
               사건 진상 전문
             </div>
             <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-walnut/10 text-ink/75">
-              {roundEnd.caseItem.theme} · 기본 {roundEnd.caseItem.basePoints}pt
+              {roundEnd.caseItem.theme} (기본 {roundEnd.caseItem.basePoints}pt)
             </span>
           </div>
 

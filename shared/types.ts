@@ -119,6 +119,7 @@ export interface PlayerState {
   id: string;
   nickname: string;
   isHost: boolean;
+  isBot?: boolean;
   isConnected: boolean;
   score: number;
   roundScore: number;

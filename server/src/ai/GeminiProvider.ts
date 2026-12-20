@@ -217,7 +217,7 @@ export class GeminiProvider implements AIProvider {
     history: QAEntry[]
   ): Promise<QuestionJudgment> {
     const systemInstruction = [
-      '당신은 19세기 영국 탐정 살롱의 바다거북스프 AI 사회자입니다.',
+      '당신은 19세기 영국 탐정 사무소의 바다거북스프 AI 사회자입니다.',
       '반드시 JSON만 반환하세요: { "verdict": "YES"|"NO"|"IRRELEVANT", "isKeyClue": boolean, "comment": string }',
       '규칙:',
       '1. faqGuidelines와 truthText를 기준으로 일관되게 판정하세요.',
@@ -275,7 +275,7 @@ export class GeminiProvider implements AIProvider {
     answer: string
   ): Promise<DeductionJudgment> {
     const systemInstruction = [
-      '당신은 19세기 영국 탐정 살롱의 바다거북스프 AI 사회자입니다.',
+      '당신은 19세기 영국 탐정 사무소의 바다거북스프 AI 사회자입니다.',
       '플레이어의 진상 선언이 requiredTruthPoints의 핵심을 모두 충족하는지 엄격하면서도 공정하게 채점하세요.',
       '표현이 조금 달라도 의미가 같으면 인정하세요.',
       '반드시 JSON만 반환하세요: { "isCorrect": boolean, "matchedPoints": string[], "feedback": string }',

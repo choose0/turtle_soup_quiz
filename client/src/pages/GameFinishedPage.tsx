@@ -26,7 +26,7 @@ const PODIUM_STYLE: Record<
     badgeClass: 'bg-[#b38714] text-parchment',
     iconColor: 'text-[#b38714]',
     heightClass: 'md:min-h-[210px] md:-mt-4',
-    label: '1st · 명탐정',
+    label: '1st — 명탐정',
   },
   2: {
     cardClass:
@@ -34,7 +34,7 @@ const PODIUM_STYLE: Record<
     badgeClass: 'bg-[#6b7280] text-white',
     iconColor: 'text-[#5b6472]',
     heightClass: 'md:min-h-[184px]',
-    label: '2nd · 수석 조수',
+    label: '2nd — 수석 조수',
   },
   3: {
     cardClass:
@@ -42,7 +42,7 @@ const PODIUM_STYLE: Record<
     badgeClass: 'bg-[#8f5e2c] text-parchment',
     iconColor: 'text-[#8f5e2c]',
     heightClass: 'md:min-h-[168px]',
-    label: '3rd · 견습 탐정',
+    label: '3rd — 견습 탐정',
   },
 };
 
@@ -82,7 +82,7 @@ export function GameFinishedPage({
             <Trophy className="w-8 h-8 text-walnut" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.26em] text-antique-gold">
-            Final Ceremony · {gameFinished.totalRounds} Rounds
+            Final Ceremony — {gameFinished.totalRounds} Rounds
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-parchment drop-shadow">
             최종 추리 시상식
@@ -135,7 +135,7 @@ export function GameFinishedPage({
                       <span className="text-sm font-sans font-medium opacity-75">pt</span>
                     </div>
                     <p className="text-[11px] text-ink/70 mt-1">
-                      정답 {entry.roundsSolved}회 · 1등 {entry.firstPlaceCount}회
+                      정답 {entry.roundsSolved}회 / 1등 {entry.firstPlaceCount}회
                     </p>
                   </div>
                 </div>

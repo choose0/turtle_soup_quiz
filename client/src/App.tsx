@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AlertCircle, Loader2, WifiOff, X } from 'lucide-react';
 import { useGameSocket } from './hooks/useGameSocket';
 import { LandingPage } from './pages/LandingPage';
@@ -11,6 +12,10 @@ export default function App() {
 
   const me = game.roomState?.players.find((p) => p.id === game.myPlayerId) ?? null;
   const isHost = Boolean(me?.isHost);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [game.roomState?.phase, game.roomState?.currentRound]);
 
   const renderView = () => {
     if (!game.roomState) {
@@ -52,6 +57,7 @@ export default function App() {
             onSendReaction={game.sendReaction}
             onForceEndRound={game.forceEndRound}
             onSkipReading={game.skipReading}
+            onLeaveRoom={game.leaveRoom}
             onClearLastDeductionResult={game.clearLastDeductionResult}
           />
         );

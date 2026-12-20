@@ -82,7 +82,7 @@ export function LandingPage({
   };
 
   const handleSoloDevMode = async () => {
-    const validName = nickname.trim().length >= 1 ? nickname.trim().slice(0, 12) : '홈즈(Dev)';
+    const validName = nickname.trim().length >= 1 ? nickname.trim().slice(0, 12) : '홈즈';
     setLocalError(null);
     persistNickname(validName);
     setSubmitting(true);
@@ -95,11 +95,11 @@ export function LandingPage({
 
   const aiBadgeLabel =
     aiMode === 'gemini'
-      ? 'AI 사회자 · Gemini'
+      ? 'AI 사회자 (Gemini)'
       : aiMode === 'mock'
-      ? 'AI 사회자 · Mock'
+      ? 'AI 사회자 (Mock)'
       : aiMode
-      ? `AI 사회자 · ${aiMode}`
+      ? `AI 사회자 (${aiMode})`
       : 'AI 사회자 연결 중';
 
   return (
@@ -130,7 +130,7 @@ export function LandingPage({
               connected ? 'bg-[#3ec480]' : 'bg-[#d94d60] animate-pulse'
             }`}
           />
-          {connected ? '살롱 연결됨' : '연결 대기 중...'}
+          {connected ? '사무소 연결됨' : '연결 대기 중...'}
         </span>
       </div>
 
@@ -142,7 +142,7 @@ export function LandingPage({
             <Search className="w-7 h-7 text-parchment stroke-[2.2]" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
-            London Detective Salon
+            London Detective Office
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
             안개 낀 저택의 바다거북
@@ -251,7 +251,7 @@ export function LandingPage({
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                살롱의 문을 여는 중...
+                사무소의 문을 여는 중...
               </>
             ) : mode === 'create' ? (
               <>
@@ -261,7 +261,7 @@ export function LandingPage({
             ) : (
               <>
                 <DoorOpen className="w-4 h-4 text-antique-gold" />
-                살롱에 입장하기
+                사무소에 입장하기
               </>
             )}
           </button>
@@ -277,7 +277,7 @@ export function LandingPage({
               className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-md border border-antique-gold/70 bg-antique-gold/15 hover:bg-antique-gold/25 text-[#614708] font-serif font-bold text-sm sm:text-base transition disabled:opacity-50"
             >
               <FlaskConical className="w-4 h-4" />
-              솔로 Dev 모드 (1인 테스트)
+              개발자 모드
             </button>
           </div>
         )}
@@ -285,7 +285,7 @@ export function LandingPage({
 
       {/* Subtle footer */}
       <footer className="relative z-10 mt-6 text-center text-[11px] text-parchment/45">
-        2~8인 실시간 멀티플레이 · 별도 설치 없이 초대 코드로 즉시 참여
+        2~8인 실시간 멀티플레이 — 별도 설치 없이 초대 코드로 즉시 참여
       </footer>
     </div>
   );

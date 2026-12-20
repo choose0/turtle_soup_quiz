@@ -25,6 +25,7 @@ import {
   SPECTATOR_REACTIONS,
 } from '../sharedConstants.js';
 import type { AIProvider } from '../ai/AIProvider.js';
+import { MockProvider } from '../ai/MockProvider.js';
 import {
   toPublicCaseView,
   type CaseRepository,
@@ -39,6 +40,17 @@ const MIN_QUESTION_LENGTH = 2;
 const MAX_QUESTION_LENGTH = 200;
 const MIN_DEDUCTION_LENGTH = 2;
 const MAX_DEDUCTION_LENGTH = 500;
+const BOT_TURN_DELAY_MS = 3000;
+
+const BOT_QUESTIONS: readonly string[] = [
+  '이 사건은 살인과 관련이 있나요?',
+  '밤에 일어난 사건인가요?',
+  '주인공은 혼자 있었나요?',
+  '특정한 물건이 핵심 단서인가요?',
+  '착각이나 오해가 있었나요?',
+  '주인공의 직업이나 신분이 중요한가요?',
+  '시간의 흐름이 사건의 핵심인가요?',
+];
 
 interface InternalPlayer extends PlayerState {
   socketId: string;
@@ -63,6 +75,8 @@ interface InternalRoom {
   turnEndsAt: number | null;
   remainingTurnMs: number | null;
   turnTimer: NodeJS.Timeout | null;
+  botTurnTimer: NodeJS.Timeout | null;
+  botQuestionIndex: number;
   turnToken: number;
   roundNonce: number;
   isJudging: boolean;
@@ -73,6 +87,7 @@ interface InternalRoom {
 
 export interface RoomManagerEvents {
   onStateChange: (roomCode: string, state: RoomState) => void;
+  onPublicQA?: (roomCode: string, entry: QAEntry) => void;
   onRoundEnded: (roomCode: string, payload: RoundEndPayload) => void;
   onGameFinished: (roomCode: string, payload: GameFinishedPayload) => void;
 }
@@ -151,6 +166,7 @@ function toPlayerState(player: InternalPlayer): PlayerState {
     id: player.id,
     nickname: player.nickname,
     isHost: player.isHost,
+    ...(player.isBot ? { isBot: true } : {}),
     isConnected: player.isConnected,
     score: player.score,
     roundScore: player.roundScore,
@@ -169,6 +185,8 @@ export class RoomManager {
     string,
     { roomCode: string; playerId: string }
   >();
+  /** Dedicated mock AI used exclusively for Dev Mode bot turns (zero Gemini tokens). */
+  private readonly mockBotAI = new MockProvider();
 
   constructor(
     private readonly caseRepository: CaseRepository,
@@ -246,7 +264,15 @@ export class RoomManager {
     this.events.onStateChange(room.roomCode, this.buildPublicRoomState(room));
   }
 
+  private clearBotTurnTimer(room: InternalRoom): void {
+    if (room.botTurnTimer) {
+      clearTimeout(room.botTurnTimer);
+      room.botTurnTimer = null;
+    }
+  }
+
   private clearTurnTimer(room: InternalRoom): void {
+    this.clearBotTurnTimer(room);
     if (room.turnTimer) {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;
@@ -324,6 +350,121 @@ export class RoomManager {
       this.advanceTurn(room);
       this.emitState(room);
     }, safeDuration);
+
+    this.scheduleBotTurnIfNeeded(room, token);
+  }
+
+  private scheduleBotTurnIfNeeded(
+    room: InternalRoom,
+    expectedTurnToken: number
+  ): void {
+    if (
+      room.phase !== 'IN_GAME' ||
+      room.readingEndsAt !== null ||
+      room.isJudging ||
+      !room.currentTurnPlayerId
+    ) {
+      return;
+    }
+
+    const currentPlayer = room.players.find(
+      (p) => p.id === room.currentTurnPlayerId
+    );
+    if (!currentPlayer?.isBot) {
+      return;
+    }
+
+    this.clearBotTurnTimer(room);
+    const botId = currentPlayer.id;
+    const expectedRoundNonce = room.roundNonce;
+
+    room.botTurnTimer = setTimeout(() => {
+      room.botTurnTimer = null;
+      void this.executeBotTurn(
+        room,
+        botId,
+        expectedRoundNonce,
+        expectedTurnToken
+      );
+    }, BOT_TURN_DELAY_MS);
+  }
+
+  private async executeBotTurn(
+    room: InternalRoom,
+    botId: string,
+    expectedRoundNonce: number,
+    expectedTurnToken: number
+  ): Promise<void> {
+    if (
+      !this.rooms.has(room.roomCode) ||
+      room.phase !== 'IN_GAME' ||
+      room.roundNonce !== expectedRoundNonce ||
+      room.turnToken !== expectedTurnToken ||
+      room.readingEndsAt !== null ||
+      room.isJudging ||
+      room.currentTurnPlayerId !== botId ||
+      !room.currentCase
+    ) {
+      return;
+    }
+
+    const bot = room.players.find((p) => p.id === botId && p.isBot);
+    if (!bot || bot.status !== 'ACTIVE') {
+      return;
+    }
+
+    const activeCase = room.currentCase;
+    const question = BOT_QUESTIONS[room.botQuestionIndex % BOT_QUESTIONS.length];
+    room.botQuestionIndex += 1;
+
+    room.isJudging = true;
+    this.pauseTurnTimer(room);
+    this.emitState(room);
+
+    try {
+      const judgment = await this.mockBotAI.judgeQuestion(
+        activeCase,
+        question,
+        room.publicQA
+      );
+
+      if (
+        !this.rooms.has(room.roomCode) ||
+        room.phase !== 'IN_GAME' ||
+        room.roundNonce !== expectedRoundNonce
+      ) {
+        return;
+      }
+
+      const entry: QAEntry = {
+        id: crypto.randomUUID(),
+        round: room.currentRound,
+        playerId: bot.id,
+        playerNickname: bot.nickname,
+        question,
+        verdict: judgment.verdict,
+        isKeyClue: judgment.isKeyClue,
+        comment: judgment.comment,
+        isSecret: false,
+        createdAt: Date.now(),
+      };
+
+      room.publicQA.push(entry);
+      room.isJudging = false;
+      this.advanceTurn(room);
+      this.emitState(room);
+      this.events.onPublicQA?.(room.roomCode, entry);
+    } catch {
+      if (
+        this.rooms.has(room.roomCode) &&
+        room.phase === 'IN_GAME' &&
+        room.roundNonce === expectedRoundNonce
+      ) {
+        room.isJudging = false;
+        this.advanceTurn(room);
+        this.emitState(room);
+      }
+    }
   }
 
   private pauseTurnTimer(room: InternalRoom): void {
@@ -399,14 +540,16 @@ export class RoomManager {
   private checkRoundEndReason(
     room: InternalRoom
   ): RoundEndPayload['reason'] | null {
-    const connected = room.players.filter((p) => p.isConnected);
-    if (connected.length === 0) {
+    const connectedHumans = room.players.filter(
+      (p) => p.isConnected && !p.isBot
+    );
+    if (connectedHumans.length === 0) {
       return null;
     }
-    if (connected.every((p) => p.status === 'SPECTATOR')) {
+    if (connectedHumans.every((p) => p.status === 'SPECTATOR')) {
       return 'ALL_SOLVED';
     }
-    if (connected.every((p) => p.status !== 'ACTIVE')) {
+    if (connectedHumans.every((p) => p.status !== 'ACTIVE')) {
       return 'ALL_EXHAUSTED';
     }
     return null;
@@ -566,12 +709,36 @@ export class RoomManager {
       firstPlaceCount: 0,
     };
 
+    const isDevMode = requestedDevMode && this.enableDevMode;
+    const players: InternalPlayer[] = [host];
+
+    if (isDevMode) {
+      players.push({
+        id: `bot-${roomCode}`,
+        socketId: `bot-socket-${roomCode}`,
+        nickname: '왓슨 봇',
+        isHost: false,
+        isBot: true,
+        isConnected: true,
+        score: 0,
+        roundScore: 0,
+        hintCoins: 0,
+        deductionsLeft: DEFAULT_ROOM_SETTINGS.maxDeductionsPerRound,
+        wrongDeductionsThisRound: 0,
+        status: 'ACTIVE',
+        solveRank: null,
+        solvedAt: null,
+        roundsSolved: 0,
+        firstPlaceCount: 0,
+      });
+    }
+
     const room: InternalRoom = {
       roomCode,
       phase: 'LOBBY',
-      isDevMode: requestedDevMode && this.enableDevMode,
+      isDevMode,
       settings: { ...DEFAULT_ROOM_SETTINGS },
-      players: [host],
+      players,
       currentRound: 0,
       selectedCases: [],
       usedCaseIds: new Set<string>(),
@@ -583,6 +750,8 @@ export class RoomManager {
       turnEndsAt: null,
       remainingTurnMs: null,
       turnTimer: null,
+      botTurnTimer: null,
+      botQuestionIndex: 0,
       turnToken: 0,
       roundNonce: 0,
       isJudging: false,
@@ -750,9 +919,11 @@ export class RoomManager {
       return { ok: false, error: '이미 게임이 시작되었습니다.' };
     }
 
-    const connectedCount = room.players.filter((p) => p.isConnected).length;
+    const connectedHumanCount = room.players.filter(
+      (p) => p.isConnected && !p.isBot
+    ).length;
     const minRequired = room.isDevMode ? 1 : MIN_PLAYERS_MULTIPLAYER;
-    if (connectedCount < minRequired) {
+    if (connectedHumanCount < minRequired) {
       return {
         ok: false,
         error: `게임을 시작하려면 최소 ${minRequired}명의 탐정이 필요합니다.`,
@@ -1279,14 +1450,15 @@ export class RoomManager {
 
     if (room.phase === 'LOBBY') {
       room.players = room.players.filter((p) => p.id !== player.id);
-      if (room.players.length === 0) {
+      const remainingHumans = room.players.filter((p) => !p.isBot);
+      if (remainingHumans.length === 0) {
         this.clearReadingTimer(room);
         this.clearTurnTimer(room);
         this.rooms.delete(room.roomCode);
         return;
       }
       if (wasHost) {
-        room.players[0].isHost = true;
+        remainingHumans[0].isHost = true;
       }
       this.emitState(room);
       return;
@@ -1296,8 +1468,10 @@ export class RoomManager {
     player.isConnected = false;
     player.isHost = false;
 
-    const connected = room.players.filter((p) => p.isConnected);
-    if (connected.length === 0) {
+    const connectedHumans = room.players.filter(
+      (p) => p.isConnected && !p.isBot
+    );
+    if (connectedHumans.length === 0) {
       this.clearReadingTimer(room);
       this.clearTurnTimer(room);
       room.roundNonce += 1;
@@ -1306,7 +1480,7 @@ export class RoomManager {
     }
 
     if (wasHost) {
-      connected[0].isHost = true;
+      connectedHumans[0].isHost = true;
     }
 
     if (room.phase === 'IN_GAME') {

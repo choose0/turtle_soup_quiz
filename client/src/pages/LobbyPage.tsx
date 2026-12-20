@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import {
+  Bot,
   Check,
   Copy,
   Crown,
   FlaskConical,
-  LogOut,
+  Home,
   Play,
   Settings2,
   Users,
@@ -98,9 +99,9 @@ export function LobbyPage({
                   사건 의뢰 대기실
                 </h1>
                 {roomState.isDevMode && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-antique-gold/25 border border-antique-gold/60 text-[#f3d47c] text-[11px] font-bold">
-                    <FlaskConical className="w-3 h-3" />
-                    Dev 솔로
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-antique-gold/25 border border-antique-gold/60 text-[#f3d47c] text-xs font-bold">
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    개발자 모드
                   </span>
                 )}
               </div>
@@ -133,10 +134,10 @@ export function LobbyPage({
             <button
               type="button"
               onClick={onLeaveRoom}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-parchment/25 text-parchment/80 hover:text-parchment hover:bg-white/10 text-xs font-medium transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-parchment/25 text-parchment/85 hover:text-parchment hover:bg-white/10 text-sm font-medium transition"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              나가기
+              <Home className="w-4 h-4 text-antique-gold" />
+              홈으로
             </button>
           </div>
         </header>
@@ -160,6 +161,7 @@ export function LobbyPage({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 content-start">
               {roomState.players.map((player) => {
                 const isMe = player.id === myPlayerId;
+                const isBot = Boolean((player as { isBot?: boolean }).isBot);
                 return (
                   <div
                     key={player.id}
@@ -171,13 +173,15 @@ export function LobbyPage({
                       className={`w-10 h-10 rounded-full flex items-center justify-center font-serif font-bold text-base shrink-0 border ${
                         player.isHost
                           ? 'bg-antique-gold/25 border-antique-gold text-[#6c4f0a]'
+                          : isBot
+                          ? 'bg-slate-clue/15 border-slate-clue/40 text-slate-clue'
                           : 'bg-walnut/10 border-ink/20 text-ink'
                       }`}
                     >
-                      {player.nickname.slice(0, 1)}
+                      {isBot ? <Bot className="w-5 h-5" /> : player.nickname.slice(0, 1)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {player.isHost && (
                           <Crown className="w-3.5 h-3.5 text-antique-gold fill-antique-gold/30 shrink-0" />
                         )}
@@ -189,6 +193,15 @@ export function LobbyPage({
                             나
                           </span>
                         )}
+                        {isBot && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-clue/15 text-slate-clue border border-slate-clue/35 shrink-0"
+                            title="API 토큰을 사용하지 않는 Mock 테스트 봇"
+                          >
+                            <Bot className="w-3 h-3" />
+                            봇 (Mock)
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-ink/65 mt-0.5 flex items-center gap-1">
                         {!player.isConnected ? (
@@ -197,7 +210,9 @@ export function LobbyPage({
                             연결 불안정
                           </>
                         ) : player.isHost ? (
-                          '방장 · 사건 진행 권한'
+                          '방장 (사건 진행 권한)'
+                        ) : isBot ? (
+                          'Mock 테스트 봇 (API 미사용)'
                         ) : (
                           '추리 준비 완료'
                         )}
@@ -225,7 +240,7 @@ export function LobbyPage({
 
             <p className="text-xs text-ink/60 mt-4 pt-3 border-t border-ink/10">
               {roomState.isDevMode
-                ? '솔로 Dev 모드에서는 1인으로도 즉시 게임을 시작할 수 있습니다.'
+                ? '개발자 모드에서는 왓슨 봇과 함께 즉시 게임을 시작할 수 있습니다.'
                 : '방 코드를 친구에게 공유해 최소 2명 이상 모이면 사건을 시작할 수 있습니다.'}
             </p>
           </section>

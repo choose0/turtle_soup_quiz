@@ -1,18 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BookOpen,
+  BookOpenCheck,
   ChevronDown,
   ChevronUp,
   Coins,
   Eye,
   FastForward,
   Feather,
-  Flame,
+  Home,
   Lock,
   Scale,
   ScrollText,
   Send,
   ShieldAlert,
+  Sparkles,
   Target,
   Users,
 } from 'lucide-react';
@@ -45,6 +47,7 @@ interface GameBoardPageProps {
   onSendReaction: (reactionId: SpectatorReactionId) => void;
   onForceEndRound: () => Promise<{ ok: boolean; error?: string }>;
   onSkipReading: () => Promise<{ ok: boolean; error?: string }>;
+  onLeaveRoom: () => void;
   onClearLastDeductionResult: () => void;
 }
 
@@ -76,6 +79,7 @@ export function GameBoardPage({
   onSendReaction,
   onForceEndRound,
   onSkipReading,
+  onLeaveRoom,
   onClearLastDeductionResult,
 }: GameBoardPageProps) {
   const [questionText, setQuestionText] = useState('');
@@ -84,7 +88,6 @@ export function GameBoardPage({
   const [skippingReading, setSkippingReading] = useState(false);
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
-  const [confirmForceEnd, setConfirmForceEnd] = useState(false);
   const [mobileShowPlayers, setMobileShowPlayers] = useState(false);
   const [readingNow, setReadingNow] = useState(() => Date.now());
 
@@ -148,14 +151,16 @@ export function GameBoardPage({
     setSkippingReading(false);
   };
 
-  const handleForceEndClick = async () => {
-    if (!confirmForceEnd) {
-      setConfirmForceEnd(true);
-      window.setTimeout(() => setConfirmForceEnd(false), 4000);
-      return;
-    }
-    setConfirmForceEnd(false);
+  const handleRevealTruthClick = async () => {
+    const confirmed = window.confirm('현재 라운드를 종료하고 정답(진상)을 공개할까요?');
+    if (!confirmed) return;
     await onForceEndRound();
+  };
+
+  const handleLeaveClick = () => {
+    const confirmed = window.confirm('진행 중인 사건에서 나가고 홈으로 돌아갈까요?');
+    if (!confirmed) return;
+    onLeaveRoom();
   };
 
   const difficultyMeta = currentCase ? DIFFICULTY_META[currentCase.difficulty] : null;
@@ -169,53 +174,62 @@ export function GameBoardPage({
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             {/* Round & Case badges */}
             <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleLeaveClick}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-parchment/25 text-parchment/85 hover:text-parchment hover:bg-white/10 text-xs sm:text-sm font-medium transition shrink-0"
+                title="홈 화면으로 돌아가기"
+              >
+                <Home className="w-4 h-4 text-antique-gold" />
+                홈으로
+              </button>
               <span className="px-3 py-1 rounded bg-antique-gold text-walnut font-serif font-bold text-sm sm:text-base shrink-0">
                 R{roomState.currentRound} / {roomState.totalRounds}
               </span>
               {currentCase && difficultyMeta && (
-                <>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${difficultyMeta.badgeClass}`}
-                  >
-                    {difficultyMeta.label} · {currentCase.basePoints}pt
-                  </span>
-                  <span className="text-xs text-parchment/75 hidden sm:inline truncate max-w-[180px]">
-                    {currentCase.theme}
-                  </span>
-                </>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${difficultyMeta.badgeClass}`}
+                >
+                  {difficultyMeta.label} ({currentCase.basePoints}pt)
+                </span>
               )}
-              <span className="text-sm text-parchment/90 font-medium flex items-center gap-1.5 ml-1">
-                <span className="w-2 h-2 rounded-full bg-antique-gold animate-pulse" />
-                {isReading ? (
-                  <strong className="text-[#f5d57a]">사건 숙지 중 ({readingRemainingSec}초)</strong>
-                ) : roomState.isJudging ? (
-                  '사회자 판정 중'
-                ) : isMyTurn ? (
-                  <strong className="text-[#f5d57a]">내 질문 턴!</strong>
-                ) : currentTurnPlayer ? (
-                  <>
-                    <strong className="text-parchment">{currentTurnPlayer.nickname}</strong>의 턴
-                  </>
-                ) : (
-                  '대기 중'
-                )}
-              </span>
+              {isReading && (
+                <span className="text-sm text-[#f5d57a] font-bold flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-antique-gold animate-pulse" />
+                  사건 숙지 중 ({readingRemainingSec}초)
+                </span>
+              )}
             </div>
 
             {/* My Stats & Action Buttons */}
             <div className="flex flex-wrap items-center gap-2">
               {me && (
-                <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-black/35 border border-antique-gold/25 text-sm text-parchment">
-                  <span className="inline-flex items-center gap-1" title="내 힌트 코인">
-                    <Coins className="w-4 h-4 text-antique-gold" />
-                    <strong className="tabular-nums">{me.hintCoins}</strong>
+                <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded bg-black/35 border border-antique-gold/25 text-xs sm:text-sm text-parchment">
+                  <span
+                    className="inline-flex items-center gap-1"
+                    title="나의 누적 추리 포인트"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+                    <span className="text-parchment/70">점수</span>
+                    <strong className="tabular-nums">{me.score}pt</strong>
                   </span>
                   <span className="text-parchment/30">|</span>
-                  <span className="inline-flex items-center gap-1" title="남은 도전 횟수">
-                    <Target className="w-4 h-4 text-[#e57382]" />
-                    <strong className="tabular-nums">
-                      {me.deductionsLeft}/{roomState.settings.maxDeductionsPerRound}
-                    </strong>
+                  <span
+                    className="inline-flex items-center gap-1"
+                    title="비밀 질문에 사용할 수 있는 힌트 코인"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+                    <span className="text-parchment/70">코인</span>
+                    <strong className="tabular-nums">{me.hintCoins}개</strong>
+                  </span>
+                  <span className="text-parchment/30">|</span>
+                  <span
+                    className="inline-flex items-center gap-1"
+                    title={`남은 진상 선언 도전 횟수 (최대 ${roomState.settings.maxDeductionsPerRound}회)`}
+                  >
+                    <Target className="w-3.5 h-3.5 text-[#e57382] shrink-0" />
+                    <span className="text-parchment/70">도전</span>
+                    <strong className="tabular-nums">{me.deductionsLeft}회</strong>
                   </span>
                 </div>
               )}
@@ -238,28 +252,53 @@ export function GameBoardPage({
               {isHost && (
                 <button
                   type="button"
-                  onClick={handleForceEndClick}
-                  className={`inline-flex items-center gap-1 px-3 py-2 rounded text-xs sm:text-sm font-medium border transition ${
-                    confirmForceEnd
-                      ? 'bg-burgundy border-[#f3a6b0] text-parchment font-bold animate-pulse'
-                      : 'border-parchment/25 text-parchment/80 hover:text-parchment hover:bg-white/10'
-                  }`}
-                  title="장기 교착 시 라운드 강제 종료"
+                  onClick={handleRevealTruthClick}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded text-xs sm:text-sm font-medium border border-parchment/30 text-parchment/90 hover:text-parchment hover:bg-white/10 transition"
+                  title="현재 라운드를 종료하고 진상을 공개합니다"
                 >
-                  <Flame className="w-4 h-4" />
-                  {confirmForceEnd ? '정말 종료?' : '강제 종료'}
+                  <BookOpenCheck className="w-4 h-4 text-antique-gold" />
+                  정답 확인
                 </button>
               )}
             </div>
           </div>
 
-          {/* Turn Timer Bar (shown once reading period ends) */}
+          {/* Prominent Turn Indicator + Timer Bar (shown once reading period ends) */}
           {!isReading && (
-            <TimerBar
-              turnEndsAt={roomState.turnEndsAt}
-              totalSeconds={roomState.settings.turnSeconds}
-              paused={roomState.isJudging}
-            />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div
+                className={`inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-md font-serif font-bold text-sm sm:text-base shrink-0 transition-all ${
+                  roomState.isJudging
+                    ? 'bg-antique-gold/15 border border-antique-gold/50 text-[#f5d57a]'
+                    : isMyTurn
+                    ? 'bg-antique-gold/25 border-2 border-antique-gold text-[#ffe79c] shadow-[0_0_16px_rgba(197,155,39,0.45)]'
+                    : 'bg-black/35 border border-parchment/25 text-parchment'
+                }`}
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isMyTurn ? 'bg-[#ffe07d] animate-ping' : 'bg-antique-gold animate-pulse'
+                  }`}
+                />
+                {roomState.isJudging ? (
+                  <span>사회자 판정 중...</span>
+                ) : isMyTurn ? (
+                  <span>내 질문 턴입니다!</span>
+                ) : currentTurnPlayer ? (
+                  <span>현재 질문 턴: {currentTurnPlayer.nickname} 탐정</span>
+                ) : (
+                  <span>대기 중</span>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <TimerBar
+                  turnEndsAt={roomState.turnEndsAt}
+                  totalSeconds={roomState.settings.turnSeconds}
+                  paused={roomState.isJudging}
+                />
+              </div>
+            </div>
           )}
         </div>
       </header>
@@ -383,7 +422,6 @@ export function GameBoardPage({
                 <span className="text-xs font-serif uppercase tracking-[0.18em] text-[#8a6a1c] font-bold">
                   Case File #{roomState.currentRound}
                 </span>
-                <span className="text-xs text-ink/60 sm:hidden">· {currentCase.theme}</span>
               </div>
               <span className="text-xs font-medium px-2.5 py-0.5 rounded bg-walnut/[0.08] text-ink/75">
                 {currentCase.theme}

@@ -91,6 +91,9 @@ const roomManager = new RoomManager(
     onStateChange: (roomCode, state) => {
       io.to(roomCode).emit('room:state', state);
     },
+    onPublicQA: (roomCode, entry) => {
+      io.to(roomCode).emit('qa:publicEntry', entry);
+    },
     onRoundEnded: (roomCode, payload) => {
       io.to(roomCode).emit('round:ended', payload);
     },
