@@ -127,6 +127,7 @@ interface InternalRoom {
 export interface RoomManagerEvents {
   onStateChange: (roomCode: string, state: RoomState) => void;
   onPublicQA?: (roomCode: string, entry: QAEntry) => void;
+  onTruthReveal?: (socketId: string, payload: TruthRevealPayload) => void;
   onRoundEnded: (roomCode: string, payload: RoundEndPayload) => void;
   onGameFinished: (roomCode: string, payload: GameFinishedPayload) => void;
 }
@@ -718,6 +719,7 @@ export class RoomManager {
     roundIndexZeroBased: number
   ): Promise<{ item: CaseItem; isNewAiCase: boolean }> {
     if (
+      !room.hostJudgeMode &&
       room.settings.caseSourceMode === 'hybrid' &&
       this.aiProvider.mode === 'gemini'
     ) {
@@ -824,7 +826,32 @@ export class RoomManager {
     }
 
     const connectedPlayers = room.players.filter((p) => p.isConnected);
-    room.turnOrder = shuffleArray(connectedPlayers.map((p) => p.id));
+    if (room.hostJudgeMode) {
+      const host = room.players.find((p) => p.isHost && p.isConnected);
+      const otherPlayers = connectedPlayers.filter((p) => !p.isHost);
+      if (host && otherPlayers.length > 0) {
+        host.status = 'SPECTATOR';
+        room.turnOrder = shuffleArray(otherPlayers.map((p) => p.id));
+        this.events.onTruthReveal?.(host.socketId, {
+          caseId: nextCase.id,
+          title: nextCase.title,
+          truthText: nextCase.truthText,
+          requiredTruthPoints: [...nextCase.requiredTruthPoints],
+        });
+      } else {
+        room.turnOrder = shuffleArray(connectedPlayers.map((p) => p.id));
+        if (host) {
+          this.events.onTruthReveal?.(host.socketId, {
+            caseId: nextCase.id,
+            title: nextCase.title,
+            truthText: nextCase.truthText,
+            requiredTruthPoints: [...nextCase.requiredTruthPoints],
+          });
+        }
+      }
+    } else {
+      room.turnOrder = shuffleArray(connectedPlayers.map((p) => p.id));
+    }
     room.currentTurnPlayerId = room.turnOrder[0] ?? null;
 
     this.startReadingPeriod(room);
@@ -1447,8 +1474,8 @@ export class RoomManager {
       }
       const message =
         err instanceof Error
-          ? err.message
-          : 'AI 판정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+          ? `${err.message} (방장은 상단 '직접 판정' 버튼으로 사회자 모드 전환 가능)`
+          : "AI 판정 중 오류가 발생했습니다. 방장은 상단 '직접 판정' 버튼으로 사회자 모드를 켤 수 있습니다.";
       return { ok: false, error: message };
     }
   }
@@ -1638,8 +1665,8 @@ export class RoomManager {
       }
       const message =
         err instanceof Error
-          ? err.message
-          : 'AI 채점 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+          ? `${err.message} (방장은 상단 '직접 판정' 버튼으로 사회자 모드 전환 가능)`
+          : "AI 채점 중 오류가 발생했습니다. 방장은 상단 '직접 판정' 버튼으로 사회자 모드를 켤 수 있습니다.";
       return { ok: false, error: message };
     }
   }

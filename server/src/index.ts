@@ -129,6 +129,9 @@ const roomManager = new RoomManager(
     onPublicQA: (roomCode, entry) => {
       io.to(roomCode).emit('qa:publicEntry', entry);
     },
+    onTruthReveal: (socketId, payload) => {
+      io.to(socketId).emit('spectator:truthReveal', payload);
+    },
     onRoundEnded: (roomCode, payload) => {
       io.to(roomCode).emit('round:ended', payload);
     },
