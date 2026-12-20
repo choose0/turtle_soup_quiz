@@ -194,7 +194,7 @@ export function LandingPage({
             <Search className="w-7 h-7 text-parchment stroke-[2.2]" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
-            London Casebook
+            London Detective Office
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
             런던 사건 수첩과 사라진 진상
