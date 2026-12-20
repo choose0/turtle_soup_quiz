@@ -196,20 +196,20 @@ export function LandingPage({
         }}
       />
 
-      {/* Top status badges (single row on mobile) */}
-      <div className="relative z-10 mb-5 flex items-center justify-center gap-1.5 sm:gap-2 flex-nowrap max-w-full">
-        <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/90 whitespace-nowrap shrink-0">
-          <Bot className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+      {/* Top status badges (compact single row with labels on mobile) */}
+      <div className="relative z-10 mb-5 flex items-center justify-center gap-1 sm:gap-2 flex-nowrap max-w-full">
+        <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/90 whitespace-nowrap shrink-0">
+          <Bot className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold shrink-0" />
           <span className="sm:hidden">{aiBadgeShort}</span>
           <span className="hidden sm:inline">{aiBadgeLabel}</span>
         </span>
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full walnut-panel text-[11px] font-medium whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ${
             connected ? 'text-[#9ee0bd]' : 'text-[#f2b5bd]'
           }`}
         >
           <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
+            className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${
               connected ? 'bg-[#3ec480]' : 'bg-[#d94d60] animate-pulse'
             }`}
           />
@@ -220,26 +220,26 @@ export function LandingPage({
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center justify-center gap-1.5 p-1.5 sm:px-3 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title="화면 새로고침"
           aria-label="화면 새로고침"
         >
-          <RotateCw className={`w-3.5 h-3.5 text-antique-gold ${refreshing ? 'animate-spin' : ''}`} />
-          <span className="hidden sm:inline">새로고침</span>
+          <RotateCw className={`w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold ${refreshing ? 'animate-spin' : ''}`} />
+          새로고침
         </button>
         <button
           type="button"
           onClick={() => toggleSoundMuted()}
-          className="inline-flex items-center justify-center gap-1.5 p-1.5 sm:px-3 sm:py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full walnut-panel text-[10.5px] sm:text-[11px] font-medium text-parchment/85 hover:text-parchment hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0"
           title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
           aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
         >
           {soundMuted ? (
-            <VolumeX className="w-3.5 h-3.5 text-parchment/55" />
+            <VolumeX className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-parchment/55" />
           ) : (
-            <Volume2 className="w-3.5 h-3.5 text-antique-gold" />
+            <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold" />
           )}
-          <span className="hidden sm:inline">{soundMuted ? '음소거' : '효과음'}</span>
+          {soundMuted ? '음소거' : '효과음'}
         </button>
         {(canPromptInstall || isIosInstallable) && (
           <button
@@ -251,11 +251,11 @@ export function LandingPage({
                 setShowIosInstallTip((prev) => !prev);
               }
             }}
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full border border-antique-gold/60 bg-antique-gold/20 text-[11px] font-semibold text-parchment hover:bg-antique-gold/30 active:scale-95 transition whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full border border-antique-gold/60 bg-antique-gold/20 text-[10.5px] sm:text-[11px] font-semibold text-parchment hover:bg-antique-gold/30 active:scale-95 transition whitespace-nowrap shrink-0"
             title="홈 화면에 앱 설치"
             aria-label="홈 화면에 앱 설치"
           >
-            <Download className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+            <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold shrink-0" />
             <span className="sm:hidden">설치</span>
             <span className="hidden sm:inline">앱 설치</span>
           </button>
@@ -295,10 +295,14 @@ export function LandingPage({
           <h1 className="font-serif text-[1.42rem] min-[390px]:text-[1.6rem] sm:text-3xl md:text-4xl font-bold text-ink leading-snug tracking-tight whitespace-nowrap">
             사건 수첩과 사라진 진상
           </h1>
-          <p className="text-sm sm:text-base text-ink/75 mt-2.5 leading-relaxed">
-            AI 사회자와 함께하는 실시간 수평 사고 추리 파티 게임.
+          <p className="text-[13px] sm:text-base text-ink/75 mt-2.5 leading-relaxed">
+            AI 사회자와 함께하는
+            <br className="sm:hidden" />{' '}
+            실시간 수평 사고 추리 파티 게임.
             <br />
-            질문을 던지고, 비밀 단서를 캐내어 가장 먼저 진상에 도달하세요.
+            질문을 던지고 비밀 단서를 캐내어
+            <br className="sm:hidden" />{' '}
+            가장 먼저 진상에 도달하세요.
           </p>
         </div>
 
