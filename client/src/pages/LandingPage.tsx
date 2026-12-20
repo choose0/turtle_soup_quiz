@@ -194,10 +194,10 @@ export function LandingPage({
             <Search className="w-7 h-7 text-parchment stroke-[2.2]" />
           </div>
           <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
-            London Detective Office
+            Detective Office
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
-            런던 사건 수첩과 사라진 진상
+            사건 수첩과 사라진 진상
           </h1>
           <p className="text-sm sm:text-base text-ink/75 mt-2.5 leading-relaxed">
             AI 사회자와 함께하는 실시간 수평 사고 추리 파티 게임.

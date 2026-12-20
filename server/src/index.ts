@@ -142,7 +142,7 @@ registerSocketHandlers(io, roomManager);
 
 httpServer.listen(PORT, () => {
   console.log('====================================================');
-  console.log('  런던 사건 수첩과 사라진 진상 — Server Started');
+  console.log('  사건 수첩과 사라진 진상 — Server Started');
   console.log(`  Port          : http://localhost:${PORT}`);
   console.log(`  Client Origin : ${CLIENT_ORIGINS.join(', ')}`);
   console.log(

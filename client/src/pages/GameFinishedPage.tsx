@@ -88,7 +88,7 @@ export function GameFinishedPage({
             최종 추리 시상식
           </h1>
           <p className="text-xs sm:text-sm text-parchment/75">
-            런던 사건 수첩의 모든 수수께끼가 막을 내렸습니다.
+            사건 수첩의 모든 수수께끼가 막을 내렸습니다.
           </p>
         </header>
 
