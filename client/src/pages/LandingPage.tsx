@@ -1,0 +1,292 @@
+import { useState, type FormEvent } from 'react';
+import {
+  Bot,
+  DoorOpen,
+  FlaskConical,
+  KeyRound,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+} from 'lucide-react';
+
+interface LandingPageProps {
+  connected: boolean;
+  aiMode: string | null;
+  enableDevMode: boolean;
+  onCreateRoom: (nickname: string, isDevMode?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  onJoinRoom: (roomCode: string, nickname: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+const NICKNAME_STORAGE_KEY = 'turtle-soup-nickname';
+
+export function LandingPage({
+  connected,
+  aiMode,
+  enableDevMode,
+  onCreateRoom,
+  onJoinRoom,
+}: LandingPageProps) {
+  const [nickname, setNickname] = useState(() => {
+    try {
+      return window.localStorage.getItem(NICKNAME_STORAGE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [roomCode, setRoomCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const persistNickname = (name: string) => {
+    try {
+      window.localStorage.setItem(NICKNAME_STORAGE_KEY, name);
+    } catch {
+      // ignore
+    }
+  };
+
+  const validateNickname = () => {
+    const trimmed = nickname.trim();
+    if (trimmed.length < 1 || trimmed.length > 12) {
+      setLocalError('탐정 이름은 1~12자 사이로 입력해 주세요.');
+      return null;
+    }
+    return trimmed;
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const validName = validateNickname();
+    if (!validName) return;
+
+    if (mode === 'join' && roomCode.trim().length < 4) {
+      setLocalError('유효한 방 코드를 입력해 주세요.');
+      return;
+    }
+
+    setLocalError(null);
+    persistNickname(validName);
+    setSubmitting(true);
+
+    const res =
+      mode === 'create'
+        ? await onCreateRoom(validName, false)
+        : await onJoinRoom(roomCode.trim().toUpperCase(), validName);
+
+    setSubmitting(false);
+    if (!res.ok && res.error) {
+      setLocalError(res.error);
+    }
+  };
+
+  const handleSoloDevMode = async () => {
+    const validName = nickname.trim().length >= 1 ? nickname.trim().slice(0, 12) : '홈즈(Dev)';
+    setLocalError(null);
+    persistNickname(validName);
+    setSubmitting(true);
+    const res = await onCreateRoom(validName, true);
+    setSubmitting(false);
+    if (!res.ok && res.error) {
+      setLocalError(res.error);
+    }
+  };
+
+  const aiBadgeLabel =
+    aiMode === 'gemini'
+      ? 'AI 사회자 · Gemini'
+      : aiMode === 'mock'
+      ? 'AI 사회자 · Mock'
+      : aiMode
+      ? `AI 사회자 · ${aiMode}`
+      : 'AI 사회자 연결 중';
+
+  return (
+    <div className="relative min-h-screen flex flex-col items-center justify-center px-4 py-10 overflow-hidden">
+      {/* Subtle misty lantern ambiance */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 animate-fog"
+        style={{
+          background:
+            'radial-gradient(ellipse 65% 40% at 50% 18%, rgba(224,185,75,0.16), transparent 70%), radial-gradient(ellipse 50% 35% at 25% 75%, rgba(244,236,216,0.06), transparent 70%), radial-gradient(ellipse 55% 40% at 80% 65%, rgba(197,155,39,0.07), transparent 70%)',
+        }}
+      />
+
+      {/* Top status badges */}
+      <div className="relative z-10 mb-5 flex flex-wrap items-center justify-center gap-2">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium text-parchment/90">
+          <Bot className="w-3.5 h-3.5 text-antique-gold" />
+          {aiBadgeLabel}
+        </span>
+        <span
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full walnut-panel text-[11px] font-medium ${
+            connected ? 'text-[#9ee0bd]' : 'text-[#f2b5bd]'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              connected ? 'bg-[#3ec480]' : 'bg-[#d94d60] animate-pulse'
+            }`}
+          />
+          {connected ? '살롱 연결됨' : '연결 대기 중...'}
+        </span>
+      </div>
+
+      {/* Main Dossier Card */}
+      <main className="relative z-10 w-full max-w-lg parchment-panel dossier-frame rounded-lg p-7 md:p-10 animate-fade-up">
+        {/* Wax Seal Emblem */}
+        <div className="flex flex-col items-center text-center mb-6">
+          <div className="w-16 h-16 rounded-full wax-seal flex items-center justify-center mb-4 border-2 border-antique-gold/50">
+            <Search className="w-7 h-7 text-parchment stroke-[2.2]" />
+          </div>
+          <p className="text-xs font-serif uppercase tracking-[0.28em] text-[#8a6a1c] font-semibold mb-1.5">
+            London Detective Salon
+          </p>
+          <h1 className="font-serif text-3xl sm:text-4xl font-bold text-ink leading-snug tracking-tight">
+            안개 낀 저택의 바다거북
+          </h1>
+          <p className="text-sm sm:text-base text-ink/75 mt-2.5 leading-relaxed">
+            AI 사회자와 함께하는 실시간 수평 사고 추리 파티 게임.
+            <br />
+            질문을 던지고, 비밀 단서를 캐내어 가장 먼저 진상에 도달하세요.
+          </p>
+        </div>
+
+        <div className="brass-divider mb-6" />
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Nickname */}
+          <div>
+            <label
+              htmlFor="nickname-input"
+              className="block font-serif text-sm font-bold text-ink/85 mb-1.5"
+            >
+              탐정 닉네임
+            </label>
+            <input
+              id="nickname-input"
+              type="text"
+              value={nickname}
+              onChange={(e) => {
+                setNickname(e.target.value);
+                if (localError) setLocalError(null);
+              }}
+              maxLength={12}
+              placeholder="예: 셜록, 왓슨, 레이튼..."
+              className="w-full rounded-md border border-ink/25 bg-[#fffdf7] px-4 py-3 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-2 focus:ring-antique-gold/60 focus:border-antique-gold transition"
+            />
+          </div>
+
+          {/* Mode Toggle Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-md bg-walnut/[0.08] border border-ink/10">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('create');
+                setLocalError(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded text-sm sm:text-base font-serif font-bold transition ${
+                mode === 'create'
+                  ? 'bg-walnut text-parchment shadow-sm'
+                  : 'text-ink/70 hover:text-ink hover:bg-walnut/5'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              방 만들기
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('join');
+                setLocalError(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded text-sm sm:text-base font-serif font-bold transition ${
+                mode === 'join'
+                  ? 'bg-walnut text-parchment shadow-sm'
+                  : 'text-ink/70 hover:text-ink hover:bg-walnut/5'
+              }`}
+            >
+              <KeyRound className="w-4 h-4" />
+              방 코드로 입장
+            </button>
+          </div>
+
+          {/* Room Code Input (only in join mode) */}
+          {mode === 'join' && (
+            <div className="animate-fade-up">
+              <label
+                htmlFor="room-code-input"
+                className="block font-serif text-sm font-bold text-ink/85 mb-1.5"
+              >
+                초대 방 코드
+              </label>
+              <input
+                id="room-code-input"
+                type="text"
+                value={roomCode}
+                onChange={(e) => {
+                  setRoomCode(e.target.value.toUpperCase());
+                  if (localError) setLocalError(null);
+                }}
+                maxLength={8}
+                placeholder="예: AB12CD"
+                className="w-full rounded-md border border-ink/25 bg-[#fffdf7] px-4 py-3 text-center font-serif font-bold text-xl tracking-[0.25em] uppercase text-ink placeholder:text-ink/30 placeholder:tracking-normal placeholder:font-sans placeholder:text-base focus:outline-none focus:ring-2 focus:ring-antique-gold/60 focus:border-antique-gold transition"
+              />
+            </div>
+          )}
+
+          {localError && (
+            <p className="text-sm text-burgundy font-medium text-center">{localError}</p>
+          )}
+
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={submitting || !connected}
+            className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-md wax-seal text-parchment font-serif font-bold text-lg tracking-wide hover:brightness-110 active:scale-[0.99] transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                살롱의 문을 여는 중...
+              </>
+            ) : mode === 'create' ? (
+              <>
+                <Sparkles className="w-4 h-4 text-antique-gold" />
+                방 만들기
+              </>
+            ) : (
+              <>
+                <DoorOpen className="w-4 h-4 text-antique-gold" />
+                살롱에 입장하기
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* Dev Mode Solo Button */}
+        {enableDevMode && (
+          <div className="mt-5 pt-4 border-t border-dashed border-ink/20">
+            <button
+              type="button"
+              onClick={handleSoloDevMode}
+              disabled={submitting || !connected}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-md border border-antique-gold/70 bg-antique-gold/15 hover:bg-antique-gold/25 text-[#614708] font-serif font-bold text-sm sm:text-base transition disabled:opacity-50"
+            >
+              <FlaskConical className="w-4 h-4" />
+              솔로 Dev 모드 (1인 테스트)
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Subtle footer */}
+      <footer className="relative z-10 mt-6 text-center text-[11px] text-parchment/45">
+        2~8인 실시간 멀티플레이 · 별도 설치 없이 초대 코드로 즉시 참여
+      </footer>
+    </div>
+  );
+}

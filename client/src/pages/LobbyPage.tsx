@@ -1,0 +1,373 @@
+import { useState } from 'react';
+import {
+  Check,
+  Copy,
+  Crown,
+  FlaskConical,
+  LogOut,
+  Play,
+  Settings2,
+  Users,
+  WifiOff,
+} from 'lucide-react';
+import {
+  MAX_PLAYERS,
+  MIN_PLAYERS_MULTIPLAYER,
+  ROOM_SETTING_OPTIONS,
+  type CoinPolicy,
+  type DifficultyPool,
+  type RoomSettings,
+  type RoomState,
+} from '@shared/types';
+
+interface LobbyPageProps {
+  roomState: RoomState;
+  myPlayerId: string | null;
+  onUpdateSettings: (patch: Partial<RoomSettings>) => Promise<{ ok: boolean; error?: string }>;
+  onStartGame: () => Promise<{ ok: boolean; error?: string }>;
+  onLeaveRoom: () => void;
+}
+
+const COIN_POLICY_LABELS: Record<CoinPolicy, string> = {
+  PER_ROUND_1: '라운드당 1개',
+  PER_ROUND_2: '라운드당 2개',
+  PER_GAME_2: '게임당 2개',
+};
+
+const DIFFICULTY_POOL_LABELS: Record<DifficultyPool, string> = {
+  ALL: '전체 난이도',
+  EASY: '쉬움 (30pt)',
+  NORMAL: '보통 (50pt)',
+  HARD: '어려움 (70pt)',
+};
+
+export function LobbyPage({
+  roomState,
+  myPlayerId,
+  onUpdateSettings,
+  onStartGame,
+  onLeaveRoom,
+}: LobbyPageProps) {
+  const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const me = roomState.players.find((p) => p.id === myPlayerId);
+  const isHost = Boolean(me?.isHost);
+  const minPlayers = roomState.isDevMode ? 1 : MIN_PLAYERS_MULTIPLAYER;
+  const canStart = isHost && roomState.players.length >= minPlayers;
+  const { settings } = roomState;
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomState.roomCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback silent copy failure
+    }
+  };
+
+  const handleStart = async () => {
+    if (!canStart || starting) return;
+    setStarting(true);
+    await onStartGame();
+    setStarting(false);
+  };
+
+  const settingChipClass = (active: boolean, editable: boolean) =>
+    `px-3.5 py-2 rounded text-sm font-medium border transition ${
+      active
+        ? 'bg-walnut text-parchment border-walnut font-bold shadow-sm'
+        : editable
+        ? 'bg-[#fffdf7] text-ink/80 border-ink/20 hover:border-antique-gold hover:text-ink'
+        : 'bg-[#EDE2C6]/60 text-ink/50 border-ink/10 cursor-default'
+    }`;
+
+  return (
+    <div className="min-h-screen px-4 py-6 md:py-10 flex flex-col items-center">
+      <div className="w-full max-w-5xl space-y-5 animate-fade-up">
+        {/* Top Bar */}
+        <header className="walnut-panel rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div>
+              <p className="text-[11px] font-serif uppercase tracking-[0.2em] text-antique-gold">
+                Detective Waiting Room
+              </p>
+              <div className="flex items-center gap-2.5 mt-0.5">
+                <h1 className="font-serif text-2xl md:text-3xl font-bold text-parchment">
+                  사건 의뢰 대기실
+                </h1>
+                {roomState.isDevMode && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-antique-gold/25 border border-antique-gold/60 text-[#f3d47c] text-[11px] font-bold">
+                    <FlaskConical className="w-3 h-3" />
+                    Dev 솔로
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Room Code Copy Pill */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2.5 pl-4 pr-2 py-1.5 rounded-md bg-black/35 border border-antique-gold/45">
+              <div className="flex flex-col">
+                <span className="text-[10px] text-parchment/60 leading-none">초대 코드</span>
+                <span className="font-serif text-lg md:text-xl font-bold tracking-[0.22em] text-[#f0ce6e] leading-tight">
+                  {roomState.roomCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold transition ${
+                  copied
+                    ? 'bg-forest-green text-parchment'
+                    : 'bg-antique-gold text-walnut hover:brightness-110'
+                }`}
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? '복사됨' : '복사'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-parchment/25 text-parchment/80 hover:text-parchment hover:bg-white/10 text-xs font-medium transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              나가기
+            </button>
+          </div>
+        </header>
+
+        {/* Main 2-column grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Detective Cards */}
+          <section className="lg:col-span-7 parchment-panel dossier-frame rounded-lg p-5 md:p-6 flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-serif text-lg font-bold text-ink flex items-center gap-2">
+                <Users className="w-5 h-5 text-antique-gold" />
+                입장한 탐정들
+              </h2>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-walnut/10 text-ink tabular-nums">
+                {roomState.players.length} / {MAX_PLAYERS}명
+              </span>
+            </div>
+
+            <div className="brass-divider mb-4" />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 content-start">
+              {roomState.players.map((player) => {
+                const isMe = player.id === myPlayerId;
+                return (
+                  <div
+                    key={player.id}
+                    className={`parchment-card rounded-md p-3.5 flex items-center gap-3 ${
+                      isMe ? 'ring-1 ring-burgundy/45 bg-[#fff8ee]' : ''
+                    }`}
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-serif font-bold text-base shrink-0 border ${
+                        player.isHost
+                          ? 'bg-antique-gold/25 border-antique-gold text-[#6c4f0a]'
+                          : 'bg-walnut/10 border-ink/20 text-ink'
+                      }`}
+                    >
+                      {player.nickname.slice(0, 1)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {player.isHost && (
+                          <Crown className="w-3.5 h-3.5 text-antique-gold fill-antique-gold/30 shrink-0" />
+                        )}
+                        <span className="font-bold text-base text-ink truncate">
+                          {player.nickname}
+                        </span>
+                        {isMe && (
+                          <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-burgundy/15 text-burgundy shrink-0">
+                            나
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-ink/65 mt-0.5 flex items-center gap-1">
+                        {!player.isConnected ? (
+                          <>
+                            <WifiOff className="w-3 h-3 text-burgundy" />
+                            연결 불안정
+                          </>
+                        ) : player.isHost ? (
+                          '방장 · 사건 진행 권한'
+                        ) : (
+                          '추리 준비 완료'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Empty slot placeholders (up to 4 visual min) */}
+              {Array.from({
+                length: Math.max(0, Math.min(MAX_PLAYERS, 4) - roomState.players.length),
+              }).map((_, idx) => (
+                <div
+                  key={`empty-${idx}`}
+                  className="rounded-md border border-dashed border-ink/20 bg-[#EDE2C6]/35 p-3.5 flex items-center gap-3 text-ink/40"
+                >
+                  <div className="w-10 h-10 rounded-full border border-dashed border-ink/25 flex items-center justify-center text-sm font-serif">
+                    ?
+                  </div>
+                  <span className="text-xs font-serif">동료 탐정을 기다리는 중...</span>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-xs text-ink/60 mt-4 pt-3 border-t border-ink/10">
+              {roomState.isDevMode
+                ? '솔로 Dev 모드에서는 1인으로도 즉시 게임을 시작할 수 있습니다.'
+                : '방 코드를 친구에게 공유해 최소 2명 이상 모이면 사건을 시작할 수 있습니다.'}
+            </p>
+          </section>
+
+          {/* Settings Panel */}
+          <section className="lg:col-span-5 parchment-panel rounded-lg p-5 md:p-6 flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-lg font-bold text-ink flex items-center gap-2">
+                <Settings2 className="w-5 h-5 text-antique-gold" />
+                사건 규칙 설정
+              </h2>
+              {!isHost && (
+                <span className="text-[11px] font-medium text-ink/55">방장만 변경 가능</span>
+              )}
+            </div>
+
+            <div className="brass-divider" />
+
+            <div className="space-y-4 flex-1">
+              {/* Total Rounds */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">라운드 수</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.rounds.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ totalRounds: r })}
+                      className={settingChipClass(settings.totalRounds === r, isHost)}
+                    >
+                      {r}라운드
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Turn Timer */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">턴 제한시간</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.turnSeconds.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ turnSeconds: sec })}
+                      className={settingChipClass(settings.turnSeconds === sec, isHost)}
+                    >
+                      {sec}초
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Max Deductions */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">
+                  라운드당 진상 선언 도전 횟수
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.maxDeductions.map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ maxDeductionsPerRound: cnt })}
+                      className={settingChipClass(settings.maxDeductionsPerRound === cnt, isHost)}
+                    >
+                      {cnt}회
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Coin Policy */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">
+                  힌트 코인 (비밀 질문) 지급 방식
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.coinPolicies.map((policy) => (
+                    <button
+                      key={policy}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ coinPolicy: policy })}
+                      className={settingChipClass(settings.coinPolicy === policy, isHost)}
+                    >
+                      {COIN_POLICY_LABELS[policy]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Difficulty Pool */}
+              <div>
+                <p className="text-sm font-serif font-bold text-ink/85 mb-2">난이도 풀</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_SETTING_OPTIONS.difficultyPools.map((pool) => (
+                    <button
+                      key={pool}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void onUpdateSettings({ difficultyPool: pool })}
+                      className={settingChipClass(settings.difficultyPool === pool, isHost)}
+                    >
+                      {DIFFICULTY_POOL_LABELS[pool]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="brass-divider" />
+
+            {/* Start Button / Waiting Notice */}
+            {isHost ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  disabled={!canStart || starting}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-md wax-seal text-parchment font-serif font-bold text-lg tracking-wide hover:brightness-110 active:scale-[0.99] transition disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  {starting ? '사건 봉투를 여는 중...' : '게임 시작'}
+                </button>
+                {roomState.players.length < minPlayers && (
+                  <p className="text-xs text-burgundy font-medium text-center">
+                    일반 모드에서는 최소 {MIN_PLAYERS_MULTIPLAYER}명의 탐정이 필요합니다.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-md bg-walnut/[0.08] border border-ink/15 px-4 py-3 text-center text-xs font-serif text-ink/75">
+                방장이 사건을 시작할 때까지 잠시 기다려 주세요...
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

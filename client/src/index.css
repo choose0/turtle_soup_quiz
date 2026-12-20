@@ -1,0 +1,329 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-parchment: #f4ecd8;
+  --color-aged-paper: #ede2c6;
+  --color-parchment-dark: #e6d9bc;
+  --color-walnut: #2b2118;
+  --color-walnut-deep: #1e1712;
+  --color-walnut-light: #3e3024;
+  --color-ink: #2c221e;
+  --color-ink-muted: #615046;
+  --color-gold: #c59b27;
+  --color-gold-bright: #e0b94b;
+  --color-burgundy: #7a1f2b;
+  --color-forest: #1f5a3e;
+  --color-slate: #6b7280;
+}
+
+@layer base {
+  html {
+    font-size: 17px;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    color: var(--color-ink);
+    font-size: 1rem;
+    line-height: 1.65;
+    background-color: var(--color-walnut-deep);
+    background-image:
+      radial-gradient(ellipse 90% 60% at 50% 0%, rgba(197, 155, 39, 0.14), transparent 65%),
+      radial-gradient(circle at 15% 85%, rgba(122, 31, 43, 0.14), transparent 45%),
+      radial-gradient(circle at 85% 75%, rgba(31, 90, 62, 0.10), transparent 45%),
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 240, 210, 0.015) 0px,
+        rgba(255, 240, 210, 0.015) 2px,
+        transparent 2px,
+        transparent 14px
+      ),
+      linear-gradient(180deg, #241b14 0%, #1e1712 45%, #16100c 100%);
+    background-attachment: fixed;
+    font-family: 'Noto Sans KR', system-ui, sans-serif;
+  }
+}
+
+/* --- Parchment & Salon Surface Styles --- */
+
+.parchment-panel {
+  position: relative;
+  background-color: var(--color-parchment);
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(255, 252, 240, 0.65), transparent 55%),
+    radial-gradient(circle at 85% 80%, rgba(197, 155, 39, 0.09), transparent 50%),
+    linear-gradient(135deg, rgba(244, 236, 216, 0.98) 0%, rgba(237, 226, 198, 0.96) 100%);
+  box-shadow:
+    inset 0 0 36px rgba(102, 74, 36, 0.13),
+    inset 0 1px 0 rgba(255, 252, 242, 0.8),
+    0 12px 32px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(145, 114, 62, 0.45);
+}
+
+.parchment-card {
+  position: relative;
+  background-color: #f7f1e1;
+  background-image:
+    linear-gradient(180deg, rgba(255, 252, 244, 0.7) 0%, rgba(237, 226, 198, 0.45) 100%);
+  border: 1px solid rgba(145, 114, 62, 0.35);
+  box-shadow:
+    inset 0 0 16px rgba(102, 74, 36, 0.08),
+    0 2px 8px rgba(30, 23, 18, 0.12);
+}
+
+.parchment-ruled {
+  background-color: var(--color-parchment);
+  background-image:
+    linear-gradient(rgba(130, 102, 62, 0.11) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(244, 236, 216, 0.98) 0%, rgba(237, 226, 198, 0.96) 100%);
+  background-size: 100% 2rem, 100% 100%;
+}
+
+.walnut-panel {
+  background: linear-gradient(180deg, rgba(48, 36, 26, 0.96) 0%, rgba(30, 23, 18, 0.98) 100%);
+  border: 1px solid rgba(197, 155, 39, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 150, 0.1),
+    0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.brass-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(197, 155, 39, 0.55) 20%,
+    rgba(197, 155, 39, 0.85) 50%,
+    rgba(197, 155, 39, 0.55) 80%,
+    transparent 100%
+  );
+}
+
+.wax-seal {
+  background: radial-gradient(circle at 35% 30%, #a52a3a 0%, #7a1f2b 60%, #4d121a 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 200, 200, 0.28),
+    inset 0 -3px 5px rgba(30, 5, 8, 0.5),
+    0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Corner brass flourish for major dossiers */
+.dossier-frame::before,
+.dossier-frame::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: rgba(197, 155, 39, 0.72);
+  pointer-events: none;
+}
+
+.dossier-frame::before {
+  top: 7px;
+  left: 7px;
+  border-top: 2px solid;
+  border-left: 2px solid;
+}
+
+.dossier-frame::after {
+  bottom: 7px;
+  right: 7px;
+  border-bottom: 2px solid;
+  border-right: 2px solid;
+}
+
+/* Vignette overlay for atmospheric salon feel */
+.salon-vignette {
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(12, 8, 5, 0.55) 100%);
+}
+
+/* --- Custom Antique Scrollbar --- */
+
+.antique-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.antique-scroll::-webkit-scrollbar-track {
+  background: rgba(43, 33, 24, 0.1);
+  border-radius: 999px;
+}
+
+.antique-scroll::-webkit-scrollbar-thumb {
+  background: rgba(145, 114, 62, 0.45);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.antique-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(197, 155, 39, 0.72);
+  background-clip: content-box;
+}
+
+/* --- Animations --- */
+
+@keyframes stampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-14deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(var(--stamp-rot, -4deg));
+  }
+  78% {
+    transform: scale(1.05) rotate(var(--stamp-rot, -4deg));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--stamp-rot, -4deg));
+  }
+}
+
+.animate-stamp {
+  animation: stampSlam 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes keyClueGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(197, 155, 39, 0.5),
+      0 4px 14px rgba(197, 155, 39, 0.18);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1.5px rgba(224, 185, 75, 0.85),
+      0 6px 20px rgba(197, 155, 39, 0.34);
+  }
+}
+
+.animate-key-clue {
+  animation: keyClueGlow 3s ease-in-out infinite;
+}
+
+@keyframes envelopeOpen {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+    clip-path: inset(0 0 100% 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.animate-envelope-reveal {
+  animation: envelopeOpen 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes flapUnfold {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.animate-flap {
+  transform-origin: top center;
+  animation: flapUnfold 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes floatReaction {
+  0% {
+    opacity: 0;
+    transform: translateY(24px) scale(0.75);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  25% {
+    transform: translateY(-18px) scale(1);
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-120px) scale(0.92);
+  }
+}
+
+.animate-float-reaction {
+  animation: floatReaction 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes gentleFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: gentleFadeUp 0.4s ease-out forwards;
+}
+
+@keyframes fogDrift {
+  0%,
+  100% {
+    transform: translateX(-2%) translateY(0);
+    opacity: 0.38;
+  }
+  50% {
+    transform: translateX(2%) translateY(-1.5%);
+    opacity: 0.55;
+  }
+}
+
+.animate-fog {
+  animation: fogDrift 14s ease-in-out infinite;
+}
+
+@keyframes quillBounce {
+  0%,
+  100% {
+    transform: rotate(-8deg) translateY(0);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-3px);
+  }
+}
+
+.animate-quill {
+  animation: quillBounce 1.1s ease-in-out infinite;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .animate-stamp,
+  .animate-key-clue,
+  .animate-envelope-reveal,
+  .animate-flap,
+  .animate-float-reaction,
+  .animate-fade-up,
+  .animate-fog,
+  .animate-quill {
+    animation: none !important;
+  }
+}

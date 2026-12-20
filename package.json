@@ -1,0 +1,16 @@
+{
+  "name": "turtle-soup-quiz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "안개 낀 저택의 바다거북 - AI 사회자 기반 실시간 멀티플레이 바다거북스프 파티 게임",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build:server": "npm --prefix server run build",
+    "build:client": "npm --prefix client run build",
+    "build": "npm run build:server && npm run build:client",
+    "start": "npm --prefix server run start",
+    "build:start": "npm run build && npm start",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck"
+  }
+}

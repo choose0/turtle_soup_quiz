@@ -1,0 +1,184 @@
+import type { Server, Socket } from 'socket.io';
+import type {
+  ClientToServerEvents,
+  DeductionResult,
+  ServerToClientEvents,
+} from '../../../shared/types.js';
+import type { RoomManager } from '../game/RoomManager.js';
+
+export type TypedIO = Server<ClientToServerEvents, ServerToClientEvents>;
+export type TypedSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+
+function safeAck<T>(
+  callback: ((res: T) => void) | undefined,
+  response: T
+): void {
+  if (typeof callback === 'function') {
+    callback(response);
+  }
+}
+
+function sanitizeDeductionForOthers(result: DeductionResult): DeductionResult {
+  return {
+    ...result,
+    matchedPoints: [],
+    feedback: result.isCorrect
+      ? `${result.playerNickname} 탐정이 진상을 간파했습니다!`
+      : `${result.playerNickname} 탐정의 추리가 빗나갔습니다.`,
+  };
+}
+
+export function registerSocketHandlers(
+  io: TypedIO,
+  roomManager: RoomManager
+): void {
+  io.on('connection', (socket: TypedSocket) => {
+    socket.on('room:create', (payload, callback) => {
+      const outcome = roomManager.createRoom(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      const { roomCode, playerId, state } = outcome.data;
+      socket.join(roomCode);
+      safeAck(callback, { ok: true, data: { roomCode, playerId } });
+      io.to(roomCode).emit('room:state', state);
+    });
+
+    socket.on('room:join', (payload, callback) => {
+      const outcome = roomManager.joinRoom(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      const { roomCode, playerId, state } = outcome.data;
+      socket.join(roomCode);
+      safeAck(callback, { ok: true, data: { roomCode, playerId } });
+      io.to(roomCode).emit('room:state', state);
+    });
+
+    socket.on('room:updateSettings', (payload, callback) => {
+      const outcome = roomManager.updateSettings(socket.id, payload ?? {});
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('game:start', (callback) => {
+      const outcome = roomManager.startGame(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('turn:askQuestion', async (payload, callback) => {
+      const outcome = await roomManager.askQuestion(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      const { roomCode, isSecret, entry, secretNotice } = outcome.data;
+
+      if (isSecret) {
+        // CRITICAL SECURITY: Secret question & verdict go ONLY to the asking socket.
+        socket.emit('qa:secretEntry', entry);
+        if (secretNotice) {
+          socket.to(roomCode).emit('qa:secretNotice', secretNotice);
+        }
+      } else {
+        io.to(roomCode).emit('qa:publicEntry', entry);
+      }
+
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('deduction:submit', async (payload, callback) => {
+      const outcome = await roomManager.submitDeduction(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      const { roomCode, result, truthReveal, roundEnded } = outcome.data;
+
+      // Full matchedPoints & feedback go only to the submitting detective;
+      // other players receive a sanitized copy so partial hints never leak.
+      socket.emit('deduction:result', result);
+      socket
+        .to(roomCode)
+        .emit('deduction:result', sanitizeDeductionForOthers(result));
+
+      // CRITICAL SECURITY: Truth reveal is emitted ONLY to the player who just solved.
+      if (truthReveal) {
+        socket.emit('spectator:truthReveal', truthReveal);
+      }
+
+      if (roundEnded) {
+        io.to(roomCode).emit('round:ended', roundEnded);
+      }
+
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('spectator:react', (payload, callback) => {
+      const outcome = roomManager.spectatorReact(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      io.to(outcome.data.roomCode).emit(
+        'spectator:reaction',
+        outcome.data.reaction
+      );
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('game:forceEndRound', (callback) => {
+      const outcome = roomManager.forceEndRound(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('round:skipReading', (callback) => {
+      const outcome = roomManager.skipReading(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('game:nextRound', (callback) => {
+      const outcome = roomManager.nextRound(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('game:restart', (callback) => {
+      const outcome = roomManager.restartGame(socket.id);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+      safeAck(callback, { ok: true });
+    });
+
+    socket.on('disconnect', () => {
+      roomManager.handleDisconnect(socket.id);
+    });
+  });
+}

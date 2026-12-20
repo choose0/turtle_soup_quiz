@@ -1,0 +1,1344 @@
+import crypto from 'node:crypto';
+import type {
+  CaseItem,
+  CoinPolicy,
+  DeductionResult,
+  GameFinishedPayload,
+  GamePhase,
+  GameRankingEntry,
+  PlayerState,
+  QAEntry,
+  RoomSettings,
+  RoomState,
+  RoundEndPayload,
+  RoundPlayerSummary,
+  SecretNotice,
+  SpectatorReactionId,
+  SpectatorReactionPayload,
+} from '../../../shared/types.js';
+import {
+  DEFAULT_ROOM_SETTINGS,
+  MAX_PLAYERS,
+  MIN_PLAYERS_MULTIPLAYER,
+  READING_TIME_SECONDS,
+  ROOM_SETTING_OPTIONS,
+  SPECTATOR_REACTIONS,
+} from '../sharedConstants.js';
+import type { AIProvider } from '../ai/AIProvider.js';
+import {
+  toPublicCaseView,
+  type CaseRepository,
+} from '../cases/CaseRepository.js';
+import { calculateRoundPlayerSummary } from './Scoring.js';
+
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_LENGTH = 6;
+const MIN_NICKNAME_LENGTH = 1;
+const MAX_NICKNAME_LENGTH = 16;
+const MIN_QUESTION_LENGTH = 2;
+const MAX_QUESTION_LENGTH = 200;
+const MIN_DEDUCTION_LENGTH = 2;
+const MAX_DEDUCTION_LENGTH = 500;
+
+interface InternalPlayer extends PlayerState {
+  socketId: string;
+  roundsSolved: number;
+  firstPlaceCount: number;
+}
+
+interface InternalRoom {
+  roomCode: string;
+  phase: GamePhase;
+  isDevMode: boolean;
+  settings: RoomSettings;
+  players: InternalPlayer[];
+  currentRound: number;
+  selectedCases: CaseItem[];
+  usedCaseIds: Set<string>;
+  currentCase: CaseItem | null;
+  turnOrder: string[];
+  currentTurnPlayerId: string | null;
+  readingEndsAt: number | null;
+  readingTimer: NodeJS.Timeout | null;
+  turnEndsAt: number | null;
+  remainingTurnMs: number | null;
+  turnTimer: NodeJS.Timeout | null;
+  turnToken: number;
+  roundNonce: number;
+  isJudging: boolean;
+  publicQA: QAEntry[];
+  secretNotices: SecretNotice[];
+  solvedOrder: string[];
+}
+
+export interface RoomManagerEvents {
+  onStateChange: (roomCode: string, state: RoomState) => void;
+  onRoundEnded: (roomCode: string, payload: RoundEndPayload) => void;
+  onGameFinished: (roomCode: string, payload: GameFinishedPayload) => void;
+}
+
+export interface AskQuestionOutcome {
+  roomCode: string;
+  isSecret: boolean;
+  entry: QAEntry;
+  secretNotice?: SecretNotice;
+}
+
+export interface TruthRevealPayload {
+  caseId: string;
+  title: string;
+  truthText: string;
+  requiredTruthPoints: string[];
+}
+
+export interface SubmitDeductionOutcome {
+  roomCode: string;
+  result: DeductionResult;
+  truthReveal?: TruthRevealPayload;
+  roundEnded?: RoundEndPayload;
+}
+
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
+
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function sanitizeNickname(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (
+    cleaned.length < MIN_NICKNAME_LENGTH ||
+    cleaned.length > MAX_NICKNAME_LENGTH
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
+function normalizeRoomCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase();
+}
+
+function isOneOf<T>(value: unknown, allowed: readonly T[]): value is T {
+  return allowed.includes(value as T);
+}
+
+function getCoinsForRound(
+  policy: CoinPolicy,
+  isFirstRound: boolean
+): number | null {
+  switch (policy) {
+    case 'PER_ROUND_1':
+      return 1;
+    case 'PER_ROUND_2':
+      return 2;
+    case 'PER_GAME_2':
+      return isFirstRound ? 2 : null;
+  }
+}
+
+function toPlayerState(player: InternalPlayer): PlayerState {
+  return {
+    id: player.id,
+    nickname: player.nickname,
+    isHost: player.isHost,
+    isConnected: player.isConnected,
+    score: player.score,
+    roundScore: player.roundScore,
+    hintCoins: player.hintCoins,
+    deductionsLeft: player.deductionsLeft,
+    wrongDeductionsThisRound: player.wrongDeductionsThisRound,
+    status: player.status,
+    solveRank: player.solveRank,
+    solvedAt: player.solvedAt,
+  };
+}
+
+export class RoomManager {
+  private readonly rooms = new Map<string, InternalRoom>();
+  private readonly socketToRoom = new Map<
+    string,
+    { roomCode: string; playerId: string }
+  >();
+
+  constructor(
+    private readonly caseRepository: CaseRepository,
+    private readonly aiProvider: AIProvider,
+    private readonly enableDevMode: boolean,
+    private readonly events: RoomManagerEvents
+  ) {}
+
+  private generateRoomCode(): string {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
+        const idx = crypto.randomInt(0, ROOM_CODE_CHARS.length);
+        code += ROOM_CODE_CHARS[idx];
+      }
+      if (!this.rooms.has(code)) {
+        return code;
+      }
+    }
+    throw new Error('Failed to generate unique room code');
+  }
+
+  private getContext(
+    socketId: string
+  ): { room: InternalRoom; player: InternalPlayer } | null {
+    const link = this.socketToRoom.get(socketId);
+    if (!link) return null;
+    const room = this.rooms.get(link.roomCode);
+    if (!room) {
+      this.socketToRoom.delete(socketId);
+      return null;
+    }
+    const player = room.players.find((p) => p.id === link.playerId);
+    if (!player) {
+      this.socketToRoom.delete(socketId);
+      return null;
+    }
+    return { room, player };
+  }
+
+  /**
+   * Produces a strictly sanitized RoomState safe to broadcast to all clients.
+   * NEVER includes truthText, requiredTruthPoints, or faqGuidelines.
+   */
+  public getPublicRoomState(roomCode: string): RoomState | null {
+    const room = this.rooms.get(roomCode);
+    if (!room) return null;
+    return this.buildPublicRoomState(room);
+  }
+
+  private buildPublicRoomState(room: InternalRoom): RoomState {
+    return {
+      roomCode: room.roomCode,
+      phase: room.phase,
+      isDevMode: room.isDevMode,
+      settings: { ...room.settings },
+      players: room.players.map(toPlayerState),
+      currentRound: room.currentRound,
+      totalRounds: room.settings.totalRounds,
+      currentCase: room.currentCase
+        ? toPublicCaseView(room.currentCase)
+        : null,
+      turnOrder: [...room.turnOrder],
+      currentTurnPlayerId: room.currentTurnPlayerId,
+      readingEndsAt: room.readingEndsAt,
+      turnEndsAt: room.turnEndsAt,
+      isJudging: room.isJudging,
+      publicQA: room.publicQA.map((entry) => ({ ...entry })),
+      secretNotices: room.secretNotices.map((notice) => ({ ...notice })),
+      solvedOrder: [...room.solvedOrder],
+    };
+  }
+
+  private emitState(room: InternalRoom): void {
+    this.events.onStateChange(room.roomCode, this.buildPublicRoomState(room));
+  }
+
+  private clearTurnTimer(room: InternalRoom): void {
+    if (room.turnTimer) {
+      clearTimeout(room.turnTimer);
+      room.turnTimer = null;
+    }
+    room.turnToken += 1;
+  }
+
+  private clearReadingTimer(room: InternalRoom): void {
+    if (room.readingTimer) {
+      clearTimeout(room.readingTimer);
+      room.readingTimer = null;
+    }
+    room.readingEndsAt = null;
+  }
+
+  private startReadingPeriod(room: InternalRoom): void {
+    this.clearTurnTimer(room);
+    this.clearReadingTimer(room);
+    room.turnEndsAt = null;
+    room.remainingTurnMs = null;
+
+    if (room.phase !== 'IN_GAME' || !room.currentTurnPlayerId) {
+      return;
+    }
+
+    const durationMs = READING_TIME_SECONDS * 1000;
+    const expectedRoundNonce = room.roundNonce;
+    room.readingEndsAt = Date.now() + durationMs;
+
+    room.readingTimer = setTimeout(() => {
+      if (
+        room.phase !== 'IN_GAME' ||
+        room.roundNonce !== expectedRoundNonce ||
+        room.readingEndsAt === null
+      ) {
+        return;
+      }
+      room.readingTimer = null;
+      room.readingEndsAt = null;
+      this.startTurnTimer(room);
+      this.emitState(room);
+    }, durationMs);
+  }
+
+  private startTurnTimer(
+    room: InternalRoom,
+    durationMs: number = room.settings.turnSeconds * 1000
+  ): void {
+    this.clearTurnTimer(room);
+    if (room.phase !== 'IN_GAME' || !room.currentTurnPlayerId) {
+      room.turnEndsAt = null;
+      room.remainingTurnMs = null;
+      return;
+    }
+
+    const safeDuration = Math.max(1000, durationMs);
+    const expectedTurnPlayerId = room.currentTurnPlayerId;
+    const expectedRoundNonce = room.roundNonce;
+    const token = room.turnToken;
+
+    room.remainingTurnMs = null;
+    room.turnEndsAt = Date.now() + safeDuration;
+
+    room.turnTimer = setTimeout(() => {
+      if (
+        room.turnToken !== token ||
+        room.roundNonce !== expectedRoundNonce ||
+        room.phase !== 'IN_GAME' ||
+        room.isJudging ||
+        room.currentTurnPlayerId !== expectedTurnPlayerId
+      ) {
+        return;
+      }
+      room.turnTimer = null;
+      this.advanceTurn(room);
+      this.emitState(room);
+    }, safeDuration);
+  }
+
+  private pauseTurnTimer(room: InternalRoom): void {
+    if (room.turnEndsAt !== null) {
+      room.remainingTurnMs = Math.max(0, room.turnEndsAt - Date.now());
+    }
+    this.clearTurnTimer(room);
+    room.turnEndsAt = null;
+  }
+
+  private resumeTurnTimer(room: InternalRoom): void {
+    if (room.phase !== 'IN_GAME' || !room.currentTurnPlayerId) {
+      room.remainingTurnMs = null;
+      room.turnEndsAt = null;
+      return;
+    }
+    const remaining = room.remainingTurnMs;
+    if (remaining === null) {
+      this.startTurnTimer(room);
+      return;
+    }
+    if (remaining <= 250) {
+      this.advanceTurn(room);
+      return;
+    }
+    this.startTurnTimer(room, remaining);
+  }
+
+  private getActiveConnectedPlayers(room: InternalRoom): InternalPlayer[] {
+    return room.players.filter((p) => p.isConnected && p.status === 'ACTIVE');
+  }
+
+  private advanceTurn(room: InternalRoom): void {
+    if (room.phase !== 'IN_GAME') {
+      room.currentTurnPlayerId = null;
+      this.clearTurnTimer(room);
+      room.turnEndsAt = null;
+      return;
+    }
+
+    const activeIds = new Set(
+      this.getActiveConnectedPlayers(room).map((p) => p.id)
+    );
+    if (activeIds.size === 0) {
+      room.currentTurnPlayerId = null;
+      this.clearTurnTimer(room);
+      room.turnEndsAt = null;
+      return;
+    }
+
+    const order = room.turnOrder;
+    const currentIdx = room.currentTurnPlayerId
+      ? order.indexOf(room.currentTurnPlayerId)
+      : -1;
+
+    let nextPlayerId: string | null = null;
+    for (let offset = 1; offset <= order.length; offset += 1) {
+      const candidateId = order[(currentIdx + offset + order.length) % order.length];
+      if (activeIds.has(candidateId)) {
+        nextPlayerId = candidateId;
+        break;
+      }
+    }
+
+    if (!nextPlayerId) {
+      nextPlayerId = [...activeIds][0] ?? null;
+    }
+
+    room.currentTurnPlayerId = nextPlayerId;
+    this.startTurnTimer(room);
+  }
+
+  private checkRoundEndReason(
+    room: InternalRoom
+  ): RoundEndPayload['reason'] | null {
+    const connected = room.players.filter((p) => p.isConnected);
+    if (connected.length === 0) {
+      return null;
+    }
+    if (connected.every((p) => p.status === 'SPECTATOR')) {
+      return 'ALL_SOLVED';
+    }
+    if (connected.every((p) => p.status !== 'ACTIVE')) {
+      return 'ALL_EXHAUSTED';
+    }
+    return null;
+  }
+
+  private buildRoundEndPayload(
+    room: InternalRoom,
+    reason: RoundEndPayload['reason']
+  ): RoundEndPayload {
+    const caseItem = room.currentCase!;
+    const summaries: RoundPlayerSummary[] = room.players.map((p) => {
+      const solved = p.status === 'SPECTATOR';
+      // Solved players already had roundScore added to p.score upon solving
+      const previousTotalScore = solved ? p.score - p.roundScore : p.score;
+      return calculateRoundPlayerSummary({
+        playerId: p.id,
+        nickname: p.nickname,
+        solved,
+        solveRank: p.solveRank,
+        basePoints: caseItem.basePoints,
+        wrongDeductions: p.wrongDeductionsThisRound,
+        unusedCoins: p.hintCoins,
+        previousTotalScore,
+      });
+    });
+
+    // Sort summaries: solved first by solveRank, then unsolved by nickname
+    summaries.sort((a, b) => {
+      if (a.solved && b.solved) {
+        return (a.solveRank ?? 999) - (b.solveRank ?? 999);
+      }
+      if (a.solved) return -1;
+      if (b.solved) return 1;
+      return a.nickname.localeCompare(b.nickname, 'ko');
+    });
+
+    return {
+      round: room.currentRound,
+      totalRounds: room.settings.totalRounds,
+      reason,
+      caseItem: {
+        id: caseItem.id,
+        title: caseItem.title,
+        difficulty: caseItem.difficulty,
+        basePoints: caseItem.basePoints,
+        theme: caseItem.theme,
+        problemText: caseItem.problemText,
+        truthText: caseItem.truthText,
+        requiredTruthPoints: [...caseItem.requiredTruthPoints],
+      },
+      summaries,
+    };
+  }
+
+  private finalizeRound(
+    room: InternalRoom,
+    reason: RoundEndPayload['reason']
+  ): RoundEndPayload {
+    room.roundNonce += 1;
+    room.phase = 'ROUND_END';
+    room.isJudging = false;
+    room.currentTurnPlayerId = null;
+    this.clearReadingTimer(room);
+    this.clearTurnTimer(room);
+    room.turnEndsAt = null;
+    room.remainingTurnMs = null;
+    return this.buildRoundEndPayload(room, reason);
+  }
+
+  private startRound(room: InternalRoom): void {
+    room.roundNonce += 1;
+    room.currentRound += 1;
+    const isFirstRound = room.currentRound === 1;
+
+    let nextCase = room.selectedCases[room.currentRound - 1];
+    if (!nextCase) {
+      const picked = this.caseRepository.selectCases(
+        1,
+        room.settings.difficultyPool,
+        room.usedCaseIds
+      );
+      nextCase = picked[0];
+    }
+    if (!nextCase) {
+      throw new Error('사용 가능한 사건 데이터를 찾을 수 없습니다.');
+    }
+
+    room.currentCase = nextCase;
+    room.usedCaseIds.add(nextCase.id);
+    room.phase = 'IN_GAME';
+    room.isJudging = false;
+    room.publicQA = [];
+    room.secretNotices = [];
+    room.solvedOrder = [];
+
+    const coinReset = getCoinsForRound(room.settings.coinPolicy, isFirstRound);
+
+    for (const player of room.players) {
+      player.roundScore = 0;
+      player.deductionsLeft = room.settings.maxDeductionsPerRound;
+      player.wrongDeductionsThisRound = 0;
+      player.status = 'ACTIVE';
+      player.solveRank = null;
+      player.solvedAt = null;
+      if (coinReset !== null) {
+        player.hintCoins = coinReset;
+      }
+    }
+
+    const connectedPlayers = room.players.filter((p) => p.isConnected);
+    room.turnOrder = shuffleArray(connectedPlayers.map((p) => p.id));
+    room.currentTurnPlayerId = room.turnOrder[0] ?? null;
+
+    this.startReadingPeriod(room);
+  }
+
+  public createRoom(
+    socketId: string,
+    payload: { nickname: string; isDevMode?: boolean }
+  ): ActionResult<{ roomCode: string; playerId: string; state: RoomState }> {
+    const nickname = sanitizeNickname(payload?.nickname);
+    if (!nickname) {
+      return {
+        ok: false,
+        error: `닉네임은 ${MIN_NICKNAME_LENGTH}~${MAX_NICKNAME_LENGTH}자 사이여야 합니다.`,
+      };
+    }
+
+    const requestedDevMode = Boolean(payload?.isDevMode);
+    if (requestedDevMode && !this.enableDevMode) {
+      return {
+        ok: false,
+        error: '현재 서버에서 개발자 모드가 비활성화되어 있습니다.',
+      };
+    }
+
+    // Leave any previous room this socket belonged to
+    this.handleDisconnect(socketId);
+
+    const roomCode = this.generateRoomCode();
+    const playerId = crypto.randomUUID();
+    const host: InternalPlayer = {
+      id: playerId,
+      socketId,
+      nickname,
+      isHost: true,
+      isConnected: true,
+      score: 0,
+      roundScore: 0,
+      hintCoins: 0,
+      deductionsLeft: DEFAULT_ROOM_SETTINGS.maxDeductionsPerRound,
+      wrongDeductionsThisRound: 0,
+      status: 'ACTIVE',
+      solveRank: null,
+      solvedAt: null,
+      roundsSolved: 0,
+      firstPlaceCount: 0,
+    };
+
+    const room: InternalRoom = {
+      roomCode,
+      phase: 'LOBBY',
+      isDevMode: requestedDevMode && this.enableDevMode,
+      settings: { ...DEFAULT_ROOM_SETTINGS },
+      players: [host],
+      currentRound: 0,
+      selectedCases: [],
+      usedCaseIds: new Set<string>(),
+      currentCase: null,
+      turnOrder: [],
+      currentTurnPlayerId: null,
+      readingEndsAt: null,
+      readingTimer: null,
+      turnEndsAt: null,
+      remainingTurnMs: null,
+      turnTimer: null,
+      turnToken: 0,
+      roundNonce: 0,
+      isJudging: false,
+      publicQA: [],
+      secretNotices: [],
+      solvedOrder: [],
+    };
+
+    this.rooms.set(roomCode, room);
+    this.socketToRoom.set(socketId, { roomCode, playerId });
+
+    return {
+      ok: true,
+      data: {
+        roomCode,
+        playerId,
+        state: this.buildPublicRoomState(room),
+      },
+    };
+  }
+
+  public joinRoom(
+    socketId: string,
+    payload: { roomCode: string; nickname: string }
+  ): ActionResult<{ roomCode: string; playerId: string; state: RoomState }> {
+    const roomCode = normalizeRoomCode(payload?.roomCode);
+    if (!roomCode) {
+      return { ok: false, error: '방 코드를 입력해 주세요.' };
+    }
+
+    const nickname = sanitizeNickname(payload?.nickname);
+    if (!nickname) {
+      return {
+        ok: false,
+        error: `닉네임은 ${MIN_NICKNAME_LENGTH}~${MAX_NICKNAME_LENGTH}자 사이여야 합니다.`,
+      };
+    }
+
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { ok: false, error: '존재하지 않는 방 코드입니다.' };
+    }
+
+    if (room.phase !== 'LOBBY') {
+      return { ok: false, error: '이미 게임이 진행 중인 방입니다.' };
+    }
+
+    if (room.players.length >= MAX_PLAYERS) {
+      return {
+        ok: false,
+        error: `방 인원이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`,
+      };
+    }
+
+    const duplicate = room.players.some(
+      (p) => p.nickname.toLowerCase() === nickname.toLowerCase()
+    );
+    if (duplicate) {
+      return { ok: false, error: '이미 사용 중인 닉네임입니다.' };
+    }
+
+    this.handleDisconnect(socketId);
+
+    const playerId = crypto.randomUUID();
+    const player: InternalPlayer = {
+      id: playerId,
+      socketId,
+      nickname,
+      isHost: false,
+      isConnected: true,
+      score: 0,
+      roundScore: 0,
+      hintCoins: 0,
+      deductionsLeft: room.settings.maxDeductionsPerRound,
+      wrongDeductionsThisRound: 0,
+      status: 'ACTIVE',
+      solveRank: null,
+      solvedAt: null,
+      roundsSolved: 0,
+      firstPlaceCount: 0,
+    };
+
+    room.players.push(player);
+    this.socketToRoom.set(socketId, { roomCode, playerId });
+
+    return {
+      ok: true,
+      data: {
+        roomCode,
+        playerId,
+        state: this.buildPublicRoomState(room),
+      },
+    };
+  }
+
+  public updateSettings(
+    socketId: string,
+    payload: Partial<RoomSettings>
+  ): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 설정을 변경할 수 있습니다.' };
+    }
+    if (room.phase !== 'LOBBY') {
+      return { ok: false, error: '대기실에서만 설정을 변경할 수 있습니다.' };
+    }
+
+    const next: RoomSettings = { ...room.settings };
+
+    if (payload.totalRounds !== undefined) {
+      if (!isOneOf(payload.totalRounds, ROOM_SETTING_OPTIONS.rounds)) {
+        return { ok: false, error: '올바르지 않은 라운드 수입니다.' };
+      }
+      next.totalRounds = payload.totalRounds;
+    }
+    if (payload.turnSeconds !== undefined) {
+      if (!isOneOf(payload.turnSeconds, ROOM_SETTING_OPTIONS.turnSeconds)) {
+        return { ok: false, error: '올바르지 않은 턴 제한시간입니다.' };
+      }
+      next.turnSeconds = payload.turnSeconds;
+    }
+    if (payload.maxDeductionsPerRound !== undefined) {
+      if (
+        !isOneOf(
+          payload.maxDeductionsPerRound,
+          ROOM_SETTING_OPTIONS.maxDeductions
+        )
+      ) {
+        return { ok: false, error: '올바르지 않은 도전 횟수입니다.' };
+      }
+      next.maxDeductionsPerRound = payload.maxDeductionsPerRound;
+    }
+    if (payload.coinPolicy !== undefined) {
+      if (!isOneOf(payload.coinPolicy, ROOM_SETTING_OPTIONS.coinPolicies)) {
+        return { ok: false, error: '올바르지 않은 코인 지급 방식입니다.' };
+      }
+      next.coinPolicy = payload.coinPolicy;
+    }
+    if (payload.difficultyPool !== undefined) {
+      if (
+        !isOneOf(payload.difficultyPool, ROOM_SETTING_OPTIONS.difficultyPools)
+      ) {
+        return { ok: false, error: '올바르지 않은 난이도 풀입니다.' };
+      }
+      next.difficultyPool = payload.difficultyPool;
+    }
+
+    room.settings = next;
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public startGame(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 게임을 시작할 수 있습니다.' };
+    }
+    if (room.phase !== 'LOBBY') {
+      return { ok: false, error: '이미 게임이 시작되었습니다.' };
+    }
+
+    const connectedCount = room.players.filter((p) => p.isConnected).length;
+    const minRequired = room.isDevMode ? 1 : MIN_PLAYERS_MULTIPLAYER;
+    if (connectedCount < minRequired) {
+      return {
+        ok: false,
+        error: `게임을 시작하려면 최소 ${minRequired}명의 탐정이 필요합니다.`,
+      };
+    }
+
+    room.currentRound = 0;
+    room.usedCaseIds.clear();
+    room.selectedCases = this.caseRepository.selectCases(
+      room.settings.totalRounds,
+      room.settings.difficultyPool
+    );
+
+    for (const p of room.players) {
+      p.score = 0;
+      p.roundScore = 0;
+      p.hintCoins = 0;
+      p.roundsSolved = 0;
+      p.firstPlaceCount = 0;
+    }
+
+    this.startRound(room);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public async askQuestion(
+    socketId: string,
+    payload: { text: string; isSecret: boolean }
+  ): Promise<ActionResult<AskQuestionOutcome>> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    if (room.readingEndsAt !== null) {
+      return {
+        ok: false,
+        error: '사건을 읽는 시간입니다. 잠시 후 질문해 주세요.',
+      };
+    }
+    if (player.status !== 'ACTIVE') {
+      return { ok: false, error: '현재 질문할 수 없는 상태입니다.' };
+    }
+    if (room.currentTurnPlayerId !== player.id) {
+      return { ok: false, error: '아직 당신의 질문 턴이 아닙니다.' };
+    }
+    if (room.isJudging) {
+      return {
+        ok: false,
+        error: 'AI 사회자가 판정을 진행 중입니다. 잠시 후 다시 시도해 주세요.',
+      };
+    }
+
+    const text =
+      typeof payload?.text === 'string'
+        ? payload.text.replace(/\s+/g, ' ').trim()
+        : '';
+    if (text.length < MIN_QUESTION_LENGTH) {
+      return {
+        ok: false,
+        error: `질문은 최소 ${MIN_QUESTION_LENGTH}자 이상 입력해 주세요.`,
+      };
+    }
+    if (text.length > MAX_QUESTION_LENGTH) {
+      return {
+        ok: false,
+        error: `질문은 ${MAX_QUESTION_LENGTH}자 이하로 입력해 주세요.`,
+      };
+    }
+
+    const isSecret = Boolean(payload?.isSecret);
+    if (isSecret && player.hintCoins <= 0) {
+      return {
+        ok: false,
+        error: '힌트 코인이 부족하여 비밀 질문을 사용할 수 없습니다.',
+      };
+    }
+
+    const activeCase = room.currentCase;
+    const expectedNonce = room.roundNonce;
+    const expectedRound = room.currentRound;
+
+    room.isJudging = true;
+    this.pauseTurnTimer(room);
+    this.emitState(room);
+
+    try {
+      const judgment = await this.aiProvider.judgeQuestion(
+        activeCase,
+        text,
+        room.publicQA
+      );
+
+      // Guard against round force-end / restart / room deletion while awaiting AI
+      if (
+        !this.rooms.has(room.roomCode) ||
+        room.phase !== 'IN_GAME' ||
+        room.roundNonce !== expectedNonce ||
+        room.currentRound !== expectedRound
+      ) {
+        return { ok: false, error: '라운드가 이미 종료되었습니다.' };
+      }
+
+      const now = Date.now();
+      const entryId = crypto.randomUUID();
+      const entry: QAEntry = {
+        id: entryId,
+        round: room.currentRound,
+        playerId: player.id,
+        playerNickname: player.nickname,
+        question: text,
+        verdict: judgment.verdict,
+        isKeyClue: judgment.isKeyClue,
+        comment: judgment.comment,
+        isSecret,
+        createdAt: now,
+      };
+
+      let secretNotice: SecretNotice | undefined;
+      if (isSecret) {
+        player.hintCoins = Math.max(0, player.hintCoins - 1);
+        secretNotice = {
+          id: entryId,
+          round: room.currentRound,
+          playerId: player.id,
+          playerNickname: player.nickname,
+          createdAt: now,
+        };
+        room.secretNotices.push(secretNotice);
+      } else {
+        room.publicQA.push(entry);
+      }
+
+      room.isJudging = false;
+      this.advanceTurn(room);
+      this.emitState(room);
+
+      return {
+        ok: true,
+        data: {
+          roomCode: room.roomCode,
+          isSecret,
+          entry,
+          secretNotice,
+        },
+      };
+    } catch (err) {
+      if (
+        this.rooms.has(room.roomCode) &&
+        room.phase === 'IN_GAME' &&
+        room.roundNonce === expectedNonce
+      ) {
+        room.isJudging = false;
+        this.resumeTurnTimer(room);
+        this.emitState(room);
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'AI 판정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      return { ok: false, error: message };
+    }
+  }
+
+  public async submitDeduction(
+    socketId: string,
+    payload: { answer: string }
+  ): Promise<ActionResult<SubmitDeductionOutcome>> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '진행 중인 라운드가 없습니다.' };
+    }
+    if (room.readingEndsAt !== null) {
+      return {
+        ok: false,
+        error: '사건을 읽는 시간입니다. 잠시 후 진상 선언해 주세요.',
+      };
+    }
+    if (player.status !== 'ACTIVE') {
+      return { ok: false, error: '현재 진상 선언을 할 수 없는 상태입니다.' };
+    }
+    if (player.deductionsLeft <= 0) {
+      return { ok: false, error: '남은 도전 횟수가 없습니다.' };
+    }
+    if (room.isJudging) {
+      return {
+        ok: false,
+        error: 'AI 사회자가 다른 판정을 진행 중입니다. 잠시 후 다시 시도해 주세요.',
+      };
+    }
+
+    const answer =
+      typeof payload?.answer === 'string'
+        ? payload.answer.replace(/\s+/g, ' ').trim()
+        : '';
+    if (answer.length < MIN_DEDUCTION_LENGTH) {
+      return {
+        ok: false,
+        error: `진상 추리는 최소 ${MIN_DEDUCTION_LENGTH}자 이상 입력해 주세요.`,
+      };
+    }
+    if (answer.length > MAX_DEDUCTION_LENGTH) {
+      return {
+        ok: false,
+        error: `진상 추리는 ${MAX_DEDUCTION_LENGTH}자 이하로 입력해 주세요.`,
+      };
+    }
+
+    const activeCase = room.currentCase;
+    const expectedNonce = room.roundNonce;
+    const expectedRound = room.currentRound;
+
+    room.isJudging = true;
+    this.pauseTurnTimer(room);
+    this.emitState(room);
+
+    try {
+      const judgment = await this.aiProvider.judgeDeduction(activeCase, answer);
+
+      if (
+        !this.rooms.has(room.roomCode) ||
+        room.phase !== 'IN_GAME' ||
+        room.roundNonce !== expectedNonce ||
+        room.currentRound !== expectedRound
+      ) {
+        return { ok: false, error: '라운드가 이미 종료되었습니다.' };
+      }
+
+      player.deductionsLeft = Math.max(0, player.deductionsLeft - 1);
+
+      let solveRank: number | null = null;
+      let pointsEarned: number | null = null;
+      let truthReveal: TruthRevealPayload | undefined;
+
+      if (judgment.isCorrect) {
+        solveRank = room.solvedOrder.length + 1;
+        room.solvedOrder.push(player.id);
+        player.status = 'SPECTATOR';
+        player.solveRank = solveRank;
+        player.solvedAt = Date.now();
+        player.roundsSolved += 1;
+        if (solveRank === 1) {
+          player.firstPlaceCount += 1;
+        }
+
+        const summary = calculateRoundPlayerSummary({
+          playerId: player.id,
+          nickname: player.nickname,
+          solved: true,
+          solveRank,
+          basePoints: activeCase.basePoints,
+          wrongDeductions: player.wrongDeductionsThisRound,
+          unusedCoins: player.hintCoins,
+          previousTotalScore: player.score,
+        });
+
+        player.roundScore = summary.roundPoints;
+        player.score = summary.totalScore;
+        pointsEarned = summary.roundPoints;
+
+        truthReveal = {
+          caseId: activeCase.id,
+          title: activeCase.title,
+          truthText: activeCase.truthText,
+          requiredTruthPoints: [...activeCase.requiredTruthPoints],
+        };
+      } else {
+        player.wrongDeductionsThisRound += 1;
+        if (player.deductionsLeft <= 0) {
+          player.status = 'EXHAUSTED';
+        }
+      }
+
+      const result: DeductionResult = {
+        round: room.currentRound,
+        playerId: player.id,
+        playerNickname: player.nickname,
+        isCorrect: judgment.isCorrect,
+        matchedPoints: judgment.matchedPoints,
+        feedback: judgment.feedback,
+        deductionsLeft: player.deductionsLeft,
+        solveRank,
+        pointsEarned,
+      };
+
+      const endReason = this.checkRoundEndReason(room);
+      let roundEnded: RoundEndPayload | undefined;
+
+      if (endReason) {
+        roundEnded = this.finalizeRound(room, endReason);
+      } else {
+        room.isJudging = false;
+        if (
+          room.currentTurnPlayerId === player.id &&
+          player.status !== 'ACTIVE'
+        ) {
+          this.advanceTurn(room);
+        } else {
+          this.resumeTurnTimer(room);
+        }
+      }
+
+      this.emitState(room);
+
+      return {
+        ok: true,
+        data: {
+          roomCode: room.roomCode,
+          result,
+          truthReveal,
+          roundEnded,
+        },
+      };
+    } catch (err) {
+      if (
+        this.rooms.has(room.roomCode) &&
+        room.phase === 'IN_GAME' &&
+        room.roundNonce === expectedNonce
+      ) {
+        room.isJudging = false;
+        this.resumeTurnTimer(room);
+        this.emitState(room);
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'AI 채점 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      return { ok: false, error: message };
+    }
+  }
+
+  public spectatorReact(
+    socketId: string,
+    payload: { reactionId: SpectatorReactionId }
+  ): ActionResult<{ roomCode: string; reaction: SpectatorReactionPayload }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (room.phase !== 'IN_GAME') {
+      return { ok: false, error: '라운드 진행 중에만 리액션을 보낼 수 있습니다.' };
+    }
+    if (player.status !== 'SPECTATOR') {
+      return { ok: false, error: '관전자만 이모지 리액션을 보낼 수 있습니다.' };
+    }
+
+    const def = SPECTATOR_REACTIONS.find((r) => r.id === payload?.reactionId);
+    if (!def) {
+      return { ok: false, error: '올바르지 않은 리액션입니다.' };
+    }
+
+    return {
+      ok: true,
+      data: {
+        roomCode: room.roomCode,
+        reaction: {
+          id: crypto.randomUUID(),
+          playerId: player.id,
+          playerNickname: player.nickname,
+          reactionId: def.id,
+          emoji: def.emoji,
+          createdAt: Date.now(),
+        },
+      },
+    };
+  }
+
+  public skipReading(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost && !room.isDevMode) {
+      return {
+        ok: false,
+        error: '방장만 사건 읽기 시간을 건너뛸 수 있습니다.',
+      };
+    }
+    if (room.phase !== 'IN_GAME' || room.readingEndsAt === null) {
+      return { ok: false, error: '현재 사건 읽기 시간이 아닙니다.' };
+    }
+
+    this.clearReadingTimer(room);
+    this.startTurnTimer(room);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public forceEndRound(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 라운드를 강제 종료할 수 있습니다.' };
+    }
+    if (room.phase !== 'IN_GAME' || !room.currentCase) {
+      return { ok: false, error: '종료할 라운드가 진행 중이지 않습니다.' };
+    }
+
+    const roundEnd = this.finalizeRound(room, 'HOST_FORCED');
+    this.emitState(room);
+    this.events.onRoundEnded(room.roomCode, roundEnd);
+
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public nextRound(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 다음 라운드로 진행할 수 있습니다.' };
+    }
+    if (room.phase !== 'ROUND_END') {
+      return { ok: false, error: '라운드 종료 상태에서만 진행할 수 있습니다.' };
+    }
+
+    if (room.currentRound >= room.settings.totalRounds) {
+      room.phase = 'GAME_FINISHED';
+      const sorted = [...room.players].sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.roundsSolved !== a.roundsSolved) {
+          return b.roundsSolved - a.roundsSolved;
+        }
+        return b.firstPlaceCount - a.firstPlaceCount;
+      });
+
+      const rankings: GameRankingEntry[] = sorted.map((p, idx) => ({
+        rank: idx + 1,
+        playerId: p.id,
+        nickname: p.nickname,
+        totalScore: p.score,
+        roundsSolved: p.roundsSolved,
+        firstPlaceCount: p.firstPlaceCount,
+      }));
+
+      const finished: GameFinishedPayload = {
+        roomCode: room.roomCode,
+        rankings,
+        totalRounds: room.settings.totalRounds,
+      };
+
+      this.emitState(room);
+      this.events.onGameFinished(room.roomCode, finished);
+      return { ok: true, data: { roomCode: room.roomCode } };
+    }
+
+    this.startRound(room);
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public restartGame(socketId: string): ActionResult<{ roomCode: string }> {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
+    const { room, player } = ctx;
+
+    if (!player.isHost) {
+      return { ok: false, error: '방장만 게임을 다시 시작할 수 있습니다.' };
+    }
+    if (room.phase !== 'GAME_FINISHED' && room.phase !== 'ROUND_END') {
+      return {
+        ok: false,
+        error: '게임 종료 후에만 다시 시작할 수 있습니다.',
+      };
+    }
+
+    this.clearReadingTimer(room);
+    this.clearTurnTimer(room);
+    room.roundNonce += 1;
+    room.phase = 'LOBBY';
+    room.isJudging = false;
+    room.currentRound = 0;
+    room.selectedCases = [];
+    room.usedCaseIds.clear();
+    room.currentCase = null;
+    room.turnOrder = [];
+    room.currentTurnPlayerId = null;
+    room.turnEndsAt = null;
+    room.remainingTurnMs = null;
+    room.publicQA = [];
+    room.secretNotices = [];
+    room.solvedOrder = [];
+
+    // Drop players who disconnected during the previous match
+    room.players = room.players.filter((p) => p.isConnected);
+    for (const p of room.players) {
+      p.score = 0;
+      p.roundScore = 0;
+      p.hintCoins = 0;
+      p.deductionsLeft = room.settings.maxDeductionsPerRound;
+      p.wrongDeductionsThisRound = 0;
+      p.status = 'ACTIVE';
+      p.solveRank = null;
+      p.solvedAt = null;
+      p.roundsSolved = 0;
+      p.firstPlaceCount = 0;
+    }
+
+    if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
+      room.players[0].isHost = true;
+    }
+
+    this.emitState(room);
+    return { ok: true, data: { roomCode: room.roomCode } };
+  }
+
+  public handleDisconnect(socketId: string): void {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return;
+
+    const { room, player } = ctx;
+    this.socketToRoom.delete(socketId);
+
+    const wasHost = player.isHost;
+
+    if (room.phase === 'LOBBY') {
+      room.players = room.players.filter((p) => p.id !== player.id);
+      if (room.players.length === 0) {
+        this.clearReadingTimer(room);
+        this.clearTurnTimer(room);
+        this.rooms.delete(room.roomCode);
+        return;
+      }
+      if (wasHost) {
+        room.players[0].isHost = true;
+      }
+      this.emitState(room);
+      return;
+    }
+
+    // During active / post-round phases, retain player record for rankings
+    player.isConnected = false;
+    player.isHost = false;
+
+    const connected = room.players.filter((p) => p.isConnected);
+    if (connected.length === 0) {
+      this.clearReadingTimer(room);
+      this.clearTurnTimer(room);
+      room.roundNonce += 1;
+      this.rooms.delete(room.roomCode);
+      return;
+    }
+
+    if (wasHost) {
+      connected[0].isHost = true;
+    }
+
+    if (room.phase === 'IN_GAME') {
+      const endReason = this.checkRoundEndReason(room);
+      if (endReason) {
+        const roundEnd = this.finalizeRound(room, endReason);
+        this.emitState(room);
+        this.events.onRoundEnded(room.roomCode, roundEnd);
+        return;
+      }
+
+      if (room.currentTurnPlayerId === player.id) {
+        if (room.readingEndsAt !== null) {
+          const nextActive = this.getActiveConnectedPlayers(room)[0];
+          room.currentTurnPlayerId = nextActive ? nextActive.id : null;
+        } else if (room.isJudging) {
+          room.remainingTurnMs = 0;
+        } else {
+          this.advanceTurn(room);
+        }
+      }
+    }
+
+    this.emitState(room);
+  }
+
+  public dispose(): void {
+    for (const room of this.rooms.values()) {
+      this.clearReadingTimer(room);
+      this.clearTurnTimer(room);
+    }
+    this.rooms.clear();
+    this.socketToRoom.clear();
+  }
+}
