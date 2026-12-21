@@ -46,6 +46,7 @@ const MAX_QUESTION_LENGTH = 200;
 const MIN_DEDUCTION_LENGTH = 2;
 const MAX_DEDUCTION_LENGTH = 500;
 const BOT_TURN_DELAY_MS = 3000;
+const DISCONNECT_GRACE_MS = 45_000;
 
 const BOT_QUESTIONS: readonly string[] = [
   '이 사건은 살인과 관련이 있나요?',
@@ -85,6 +86,9 @@ const FLIPPED_NO_COMMENTS: readonly string[] = [
 
 interface InternalPlayer extends PlayerState {
   socketId: string;
+  reconnectToken: string;
+  secretEntries: QAEntry[];
+  disconnectTimer: NodeJS.Timeout | null;
   roundsSolved: number;
   firstPlaceCount: number;
 }
@@ -820,6 +824,7 @@ export class RoomManager {
       player.status = 'ACTIVE';
       player.solveRank = null;
       player.solvedAt = null;
+      player.secretEntries = [];
       if (coinReset !== null) {
         player.hintCoins = coinReset;
       }
@@ -861,7 +866,12 @@ export class RoomManager {
   public createRoom(
     socketId: string,
     payload: { nickname: string; isDevMode?: boolean }
-  ): ActionResult<{ roomCode: string; playerId: string; state: RoomState }> {
+  ): ActionResult<{
+    roomCode: string;
+    playerId: string;
+    reconnectToken: string;
+    state: RoomState;
+  }> {
     const nickname = sanitizeNickname(payload?.nickname);
     if (!nickname) {
       return {
@@ -878,14 +888,18 @@ export class RoomManager {
       };
     }
 
-    // Leave any previous room this socket belonged to
-    this.handleDisconnect(socketId);
+    // Leave any previous room this socket belonged to immediately
+    this.leaveRoom(socketId);
 
     const roomCode = this.generateRoomCode();
     const playerId = crypto.randomUUID();
+    const reconnectToken = crypto.randomBytes(24).toString('hex');
     const host: InternalPlayer = {
       id: playerId,
       socketId,
+      reconnectToken,
+      secretEntries: [],
+      disconnectTimer: null,
       nickname,
       isHost: true,
       isConnected: true,
@@ -908,6 +922,9 @@ export class RoomManager {
       players.push({
         id: `bot-${roomCode}`,
         socketId: `bot-socket-${roomCode}`,
+        reconnectToken: '',
+        secretEntries: [],
+        disconnectTimer: null,
         nickname: '왓슨 봇',
         isHost: false,
         isBot: true,
@@ -968,6 +985,7 @@ export class RoomManager {
       data: {
         roomCode,
         playerId,
+        reconnectToken,
         state: this.buildPublicRoomState(room),
       },
     };
@@ -976,7 +994,12 @@ export class RoomManager {
   public joinRoom(
     socketId: string,
     payload: { roomCode: string; nickname: string }
-  ): ActionResult<{ roomCode: string; playerId: string; state: RoomState }> {
+  ): ActionResult<{
+    roomCode: string;
+    playerId: string;
+    reconnectToken: string;
+    state: RoomState;
+  }> {
     const roomCode = normalizeRoomCode(payload?.roomCode);
     if (!roomCode) {
       return { ok: false, error: '방 코드를 입력해 주세요.' };
@@ -1013,12 +1036,16 @@ export class RoomManager {
       return { ok: false, error: '이미 사용 중인 닉네임입니다.' };
     }
 
-    this.handleDisconnect(socketId);
+    this.leaveRoom(socketId);
 
     const playerId = crypto.randomUUID();
+    const reconnectToken = crypto.randomBytes(24).toString('hex');
     const player: InternalPlayer = {
       id: playerId,
       socketId,
+      reconnectToken,
+      secretEntries: [],
+      disconnectTimer: null,
       nickname,
       isHost: false,
       isConnected: true,
@@ -1042,7 +1069,82 @@ export class RoomManager {
       data: {
         roomCode,
         playerId,
+        reconnectToken,
         state: this.buildPublicRoomState(room),
+      },
+    };
+  }
+
+  public reconnectRoom(
+    socketId: string,
+    payload: { roomCode: string; playerId: string; reconnectToken: string }
+  ): ActionResult<{
+    roomCode: string;
+    playerId: string;
+    reconnectToken: string;
+    state: RoomState;
+    secretEntries: QAEntry[];
+    truthReveal?: TruthRevealPayload;
+  }> {
+    const roomCode = normalizeRoomCode(payload?.roomCode);
+    const playerId = typeof payload?.playerId === 'string' ? payload.playerId : '';
+    const reconnectToken =
+      typeof payload?.reconnectToken === 'string' ? payload.reconnectToken : '';
+
+    if (!roomCode || !playerId || !reconnectToken) {
+      return { ok: false, error: '재접속 정보가 유효하지 않습니다.' };
+    }
+
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { ok: false, error: '종료되었거나 존재하지 않는 방입니다.' };
+    }
+
+    const player = room.players.find(
+      (p) => p.id === playerId && !p.isBot && p.reconnectToken === reconnectToken
+    );
+    if (!player) {
+      return { ok: false, error: '이전 탐정 세션을 찾을 수 없습니다.' };
+    }
+
+    // Cancel pending grace removal timer if active
+    if (player.disconnectTimer) {
+      clearTimeout(player.disconnectTimer);
+      player.disconnectTimer = null;
+    }
+
+    // Clean stale socket link if the old socket is still mapped
+    if (player.socketId && player.socketId !== socketId) {
+      this.socketToRoom.delete(player.socketId);
+    }
+
+    player.socketId = socketId;
+    player.isConnected = true;
+    this.socketToRoom.set(socketId, { roomCode, playerId });
+
+    let truthReveal: TruthRevealPayload | undefined;
+    if (
+      room.phase === 'IN_GAME' &&
+      room.currentCase &&
+      (player.status === 'SPECTATOR' || (room.hostJudgeMode && player.isHost))
+    ) {
+      truthReveal = {
+        caseId: room.currentCase.id,
+        title: room.currentCase.title,
+        truthText: room.currentCase.truthText,
+        requiredTruthPoints: [...room.currentCase.requiredTruthPoints],
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        roomCode,
+        playerId: player.id,
+        reconnectToken: player.reconnectToken,
+        state: this.buildPublicRoomState(room),
+        secretEntries: player.secretEntries.map((entry) => ({ ...entry })),
+        truthReveal,
       },
     };
   }
@@ -1147,6 +1249,9 @@ export class RoomManager {
     room.players.push({
       id: botId,
       socketId: `bot-socket-${botId}`,
+      reconnectToken: '',
+      secretEntries: [],
+      disconnectTimer: null,
       nickname: botName,
       isHost: false,
       isBot: true,
@@ -1437,6 +1542,7 @@ export class RoomManager {
       let secretNotice: SecretNotice | undefined;
       if (isSecret) {
         player.hintCoins = Math.max(0, player.hintCoins - 1);
+        player.secretEntries.push(entry);
         secretNotice = {
           id: entryId,
           round: room.currentRound,
@@ -1971,6 +2077,7 @@ export class RoomManager {
     let secretNotice: SecretNotice | undefined;
     if (pending.isSecret) {
       asker.hintCoins = Math.max(0, asker.hintCoins - 1);
+      asker.secretEntries.push(entry);
       secretNotice = {
         id: entryId,
         round: room.currentRound,
@@ -2242,6 +2349,12 @@ export class RoomManager {
     room.lies = [];
 
     // Drop players who disconnected during the previous match
+    for (const p of room.players) {
+      if (!p.isConnected && p.disconnectTimer) {
+        clearTimeout(p.disconnectTimer);
+        p.disconnectTimer = null;
+      }
+    }
     room.players = room.players.filter((p) => p.isConnected);
     for (const p of room.players) {
       p.score = 0;
@@ -2252,6 +2365,7 @@ export class RoomManager {
       p.status = 'ACTIVE';
       p.solveRank = null;
       p.solvedAt = null;
+      p.secretEntries = [];
       p.roundsSolved = 0;
       p.firstPlaceCount = 0;
     }
@@ -2264,12 +2378,13 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
-  public handleDisconnect(socketId: string): void {
-    const ctx = this.getContext(socketId);
-    if (!ctx) return;
-
-    const { room, player } = ctx;
-    this.socketToRoom.delete(socketId);
+  private finalizeDisconnect(room: InternalRoom, player: InternalPlayer): void {
+    if (player.disconnectTimer) {
+      clearTimeout(player.disconnectTimer);
+      player.disconnectTimer = null;
+    }
+    if (!this.rooms.has(room.roomCode)) return;
+    if (player.isConnected) return;
 
     const wasHost = player.isHost;
 
@@ -2342,8 +2457,46 @@ export class RoomManager {
     this.emitState(room);
   }
 
+  /** Explicit leave (user clicked "홈으로 나가기"): skip grace period. */
+  public leaveRoom(socketId: string): void {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return;
+
+    const { room, player } = ctx;
+    this.socketToRoom.delete(socketId);
+    player.isConnected = false;
+    this.finalizeDisconnect(room, player);
+  }
+
+  /** Unexpected disconnect (network drop / refresh / backgrounded tab): keep seat for 45s. */
+  public handleDisconnect(socketId: string): void {
+    const ctx = this.getContext(socketId);
+    if (!ctx) return;
+
+    const { room, player } = ctx;
+    this.socketToRoom.delete(socketId);
+
+    player.isConnected = false;
+    if (player.disconnectTimer) {
+      clearTimeout(player.disconnectTimer);
+    }
+
+    player.disconnectTimer = setTimeout(() => {
+      player.disconnectTimer = null;
+      this.finalizeDisconnect(room, player);
+    }, DISCONNECT_GRACE_MS);
+
+    this.emitState(room);
+  }
+
   public dispose(): void {
     for (const room of this.rooms.values()) {
+      for (const player of room.players) {
+        if (player.disconnectTimer) {
+          clearTimeout(player.disconnectTimer);
+          player.disconnectTimer = null;
+        }
+      }
       this.clearReadingTimer(room);
       this.clearTurnTimer(room);
     }

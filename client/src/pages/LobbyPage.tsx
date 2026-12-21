@@ -203,6 +203,23 @@ export function LobbyPage({
               </button>
               <button
                 type="button"
+                onClick={() => void handleShareInvite()}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold border transition ${
+                  linkCopied
+                    ? 'bg-forest-green border-forest-green text-parchment'
+                    : 'bg-parchment/15 hover:bg-parchment/25 text-parchment border-parchment/25'
+                }`}
+                title={canNativeShare ? '친구에게 공유하기' : '초대 링크 복사'}
+              >
+                {linkCopied ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5 text-antique-gold" />
+                )}
+                {linkCopied ? '복사됨' : '공유'}
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowQrModal(true)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-parchment/15 hover:bg-parchment/25 text-parchment text-xs font-semibold border border-parchment/25 transition"
                 title="QR 코드로 초대"

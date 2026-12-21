@@ -288,12 +288,42 @@ export interface SocketResponse<T = undefined> {
 export interface ClientToServerEvents {
   'room:create': (
     payload: { nickname: string; isDevMode?: boolean },
-    callback: (res: SocketResponse<{ roomCode: string; playerId: string }>) => void
+    callback: (
+      res: SocketResponse<{
+        roomCode: string;
+        playerId: string;
+        reconnectToken: string;
+      }>
+    ) => void
   ) => void;
   'room:join': (
     payload: { roomCode: string; nickname: string },
-    callback: (res: SocketResponse<{ roomCode: string; playerId: string }>) => void
+    callback: (
+      res: SocketResponse<{
+        roomCode: string;
+        playerId: string;
+        reconnectToken: string;
+      }>
+    ) => void
   ) => void;
+  'room:reconnect': (
+    payload: { roomCode: string; playerId: string; reconnectToken: string },
+    callback: (
+      res: SocketResponse<{
+        roomCode: string;
+        playerId: string;
+        reconnectToken: string;
+        secretEntries: QAEntry[];
+        truthReveal?: {
+          caseId: string;
+          title: string;
+          truthText: string;
+          requiredTruthPoints: string[];
+        };
+      }>
+    ) => void
+  ) => void;
+  'room:leave': (callback?: (res: SocketResponse) => void) => void;
   'room:updateSettings': (
     payload: Partial<RoomSettings>,
     callback?: (res: SocketResponse) => void

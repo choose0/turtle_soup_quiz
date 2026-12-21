@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCw,
   Search,
+  Share2,
   Sparkles,
   Volume2,
   VolumeX,
@@ -74,6 +75,7 @@ export function LandingPage({
   const [bgmMuted, setBgmMutedState] = useState(() => isBgmMuted());
   const [localError, setLocalError] = useState<string | null>(null);
   const [showIosInstallTip, setShowIosInstallTip] = useState(false);
+  const [appLinkCopied, setAppLinkCopied] = useState(false);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const { canPromptInstall, isIosInstallable, promptInstall } = usePWAInstall();
 
@@ -91,6 +93,29 @@ export function LandingPage({
     window.setTimeout(() => {
       window.location.reload();
     }, 180);
+  };
+
+  const handleShareApp = async () => {
+    const shareUrl = window.location.origin;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: '사건 수첩과 사라진 진상',
+          text: 'AI 사회자와 함께하는 실시간 수평 사고 추리 파티 게임!',
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setAppLinkCopied(true);
+      window.setTimeout(() => setAppLinkCopied(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   const persistNickname = (name: string) => {
@@ -263,6 +288,18 @@ export function LandingPage({
             }`}
           />
           <span className={bgmMuted ? 'text-parchment/55' : ''}>BGM</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleShareApp()}
+          className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1 rounded-full walnut-panel text-[10px] sm:text-[11px] font-medium hover:border-antique-gold/65 active:scale-95 transition whitespace-nowrap shrink-0 ${
+            appLinkCopied ? 'text-[#9ee0bd]' : 'text-parchment/85 hover:text-parchment'
+          }`}
+          title="앱 링크 공유"
+          aria-label="앱 링크 공유"
+        >
+          <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-antique-gold" />
+          <span>{appLinkCopied ? '복사됨' : '공유'}</span>
         </button>
         {(canPromptInstall || isIosInstallable) && (
           <button

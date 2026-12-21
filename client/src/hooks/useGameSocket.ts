@@ -30,6 +30,55 @@ export interface FloatingReaction extends SpectatorReactionPayload {
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
+const SESSION_STORAGE_KEY = 'tsq-session';
+
+interface StoredSession {
+  roomCode: string;
+  playerId: string;
+  reconnectToken: string;
+}
+
+function readStoredSession(): StoredSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (
+      typeof parsed.roomCode === 'string' &&
+      typeof parsed.playerId === 'string' &&
+      typeof parsed.reconnectToken === 'string' &&
+      parsed.roomCode &&
+      parsed.playerId &&
+      parsed.reconnectToken
+    ) {
+      return {
+        roomCode: parsed.roomCode,
+        playerId: parsed.playerId,
+        reconnectToken: parsed.reconnectToken,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredSession(session: StoredSession): void {
+  try {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearStoredSession(): void {
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function dedupeById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
@@ -125,6 +174,26 @@ export function useGameSocket() {
     const handleConnect = () => {
       setConnected(true);
       setHasConnectedOnce(true);
+
+      const saved = readStoredSession();
+      if (saved) {
+        socket.emit('room:reconnect', saved, (res) => {
+          if (res.ok && res.data) {
+            setMyPlayerId(res.data.playerId);
+            setSecretEntries(dedupeById(res.data.secretEntries));
+            if (res.data.truthReveal) {
+              setMyTruthReveal(res.data.truthReveal);
+            }
+            saveStoredSession({
+              roomCode: res.data.roomCode,
+              playerId: res.data.playerId,
+              reconnectToken: res.data.reconnectToken,
+            });
+          } else {
+            clearStoredSession();
+          }
+        });
+      }
     };
 
     const handleDisconnect = () => {
@@ -245,6 +314,11 @@ export function useGameSocket() {
         socket.emit('room:create', { nickname, isDevMode }, (res) => {
           if (res.ok && res.data) {
             setMyPlayerId(res.data.playerId);
+            saveStoredSession({
+              roomCode: res.data.roomCode,
+              playerId: res.data.playerId,
+              reconnectToken: res.data.reconnectToken,
+            });
           } else if (res.error) {
             showError(res.error);
           }
@@ -267,6 +341,11 @@ export function useGameSocket() {
         socket.emit('room:join', { roomCode: roomCode.trim().toUpperCase(), nickname }, (res) => {
           if (res.ok && res.data) {
             setMyPlayerId(res.data.playerId);
+            saveStoredSession({
+              roomCode: res.data.roomCode,
+              playerId: res.data.playerId,
+              reconnectToken: res.data.reconnectToken,
+            });
           } else if (res.error) {
             showError(res.error);
           }
@@ -491,11 +570,10 @@ export function useGameSocket() {
   );
 
   const leaveRoom = useCallback(() => {
-    // Reconnect socket cleanly so server removes/cleans room membership
+    clearStoredSession();
     const socket = socketRef.current;
-    if (socket) {
-      socket.disconnect();
-      socket.connect();
+    if (socket && socket.connected) {
+      socket.emit('room:leave');
     }
     lastRoundRef.current = 0;
     setRoomState(null);

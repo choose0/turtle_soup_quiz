@@ -18,6 +18,8 @@ import {
   Scale,
   ScrollText,
   Send,
+  Settings,
+  Share2,
   ShieldAlert,
   SkipForward,
   Sparkles,
@@ -146,6 +148,7 @@ export function GameBoardPage({
   const [deductionOpen, setDeductionOpen] = useState(false);
   const [truthExpanded, setTruthExpanded] = useState(true);
   const [mobilePlayersOpen, setMobilePlayersOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [manualComment, setManualComment] = useState('');
   const [manualKeyClue, setManualKeyClue] = useState(false);
   const [manualSubmitting, setManualSubmitting] = useState(false);
@@ -391,6 +394,32 @@ export function GameBoardPage({
     const confirmed = window.confirm('진행 중인 사건에서 나가고 홈으로 돌아갈까요?');
     if (!confirmed) return;
     onLeaveRoom();
+  };
+
+  const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(roomState.roomCode)}`;
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleShareInvite = async () => {
+    if (canNativeShare) {
+      try {
+        await navigator.share({
+          title: '사건 수첩과 사라진 진상',
+          text: `초대 코드 ${roomState.roomCode}로 탐정 사무소에 입장하세요!`,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or failed; fall back silently
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   const difficultyMeta = currentCase ? DIFFICULTY_META[currentCase.difficulty] : null;
@@ -707,43 +736,43 @@ export function GameBoardPage({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handlePassTurnClick}
-              disabled={passingTurn || submittingQuestion}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md text-sm font-medium border border-parchment/30 bg-white/5 text-parchment/90 hover:bg-white/15 hover:text-parchment transition disabled:opacity-45 whitespace-nowrap"
-              title="질문 없이 다음 탐정에게 턴을 넘깁니다"
-            >
-              <SkipForward className="w-4 h-4 text-antique-gold" />
-              {passingTurn ? '넘기는 중' : '턴 넘기기'}
-            </button>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 flex-1">
+          <div className="space-y-2">
+            <div className={`grid gap-2 ${canToggleSecret ? 'grid-cols-2' : 'grid-cols-1'}`}>
               {canToggleSecret && (
                 <button
                   type="button"
                   onClick={() => setUseSecret((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md text-sm font-bold border transition whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs sm:text-sm font-bold border transition whitespace-nowrap ${
                     effectiveSecret
                       ? 'bg-burgundy border-[#f3a6b0] text-parchment shadow-[0_0_12px_rgba(122,31,43,0.5)]'
                       : 'bg-black/30 border-antique-gold/45 text-[#f4d478] hover:bg-antique-gold/15'
                   }`}
                 >
-                  <Lock className="w-4 h-4" />
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
                   비밀 질문 (코인 1)
                 </button>
               )}
 
               <button
-                type="submit"
-                disabled={!questionText.trim() || submittingQuestion || passingTurn}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-md bg-antique-gold text-walnut font-serif font-bold text-base hover:brightness-110 active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                type="button"
+                onClick={handlePassTurnClick}
+                disabled={passingTurn || submittingQuestion}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs sm:text-sm font-medium border border-parchment/30 bg-white/5 text-parchment/90 hover:bg-white/15 hover:text-parchment transition disabled:opacity-45 whitespace-nowrap"
+                title="질문 없이 다음 탐정에게 턴을 넘깁니다"
               >
-                <Send className="w-4 h-4" />
-                {submittingQuestion ? '전송 중' : '질문 제출'}
+                <SkipForward className="w-3.5 h-3.5 text-antique-gold shrink-0" />
+                {passingTurn ? '넘기는 중' : '턴 넘기기'}
               </button>
             </div>
+
+            <button
+              type="submit"
+              disabled={!questionText.trim() || submittingQuestion || passingTurn}
+              className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-antique-gold text-walnut font-serif font-bold text-base hover:brightness-110 active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shadow"
+            >
+              <Send className="w-4 h-4" />
+              {submittingQuestion ? '전송 중' : effectiveSecret ? '비밀 질문 제출' : '질문 제출'}
+            </button>
           </div>
         </form>
       ) : (
@@ -933,37 +962,15 @@ export function GameBoardPage({
               <button
                 type="button"
                 onClick={() => setMobilePlayersOpen(true)}
-                className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-antique-gold/45 bg-black/30 text-parchment text-xs sm:text-sm font-medium hover:bg-white/10 transition shrink-0"
-                title="참여 탐정단 보기"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-antique-gold/45 bg-black/30 text-parchment text-xs sm:text-sm font-medium hover:bg-white/10 transition shrink-0"
+                title="설정 및 참여 탐정단"
+                aria-label="설정 및 참여 탐정단"
               >
-                <Users className="w-4 h-4 text-antique-gold" />
-                탐정단 ({roomState.players.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleBgmMuted()}
-                className="inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded border border-parchment/25 bg-black/25 text-parchment/85 hover:text-parchment hover:bg-white/10 transition shrink-0"
-                title={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
-                aria-label={bgmMuted ? '배경음악 켜기' : '배경음악 끄기'}
-              >
-                <Music
-                  className={`w-4 h-4 ${
-                    bgmMuted ? 'text-parchment/40' : 'text-antique-gold'
-                  }`}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleSoundMuted()}
-                className="inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 rounded border border-parchment/25 bg-black/25 text-parchment/85 hover:text-parchment hover:bg-white/10 transition shrink-0"
-                title={soundMuted ? '효과음 켜기' : '효과음 끄기'}
-                aria-label={soundMuted ? '효과음 켜기' : '효과음 끄기'}
-              >
-                {soundMuted ? (
-                  <VolumeX className="w-4 h-4 text-parchment/55" />
-                ) : (
-                  <Volume2 className="w-4 h-4 text-antique-gold" />
-                )}
+                <Settings className="w-4 h-4 text-antique-gold" />
+                <span>설정</span>
+                <span className="lg:hidden text-[11px] text-parchment/70 tabular-nums">
+                  ({roomState.players.length})
+                </span>
               </button>
             </div>
           </div>
@@ -1310,39 +1317,104 @@ export function GameBoardPage({
         </div>
       </main>
 
-      {/* Mobile Slide-Over Detective Roster Drawer */}
+      {/* Unified Right Slide-Over Settings & Detective Roster Drawer */}
       {mobilePlayersOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex justify-end bg-black/65 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="참여 탐정단"
+          aria-label="설정 및 참여 탐정단"
           onClick={() => setMobilePlayersOpen(false)}
         >
           <div
-            className="w-[88%] max-w-sm h-full walnut-panel border-y-0 border-r-0 p-4 flex flex-col gap-3 overflow-y-auto antique-scroll animate-fade-up"
+            className="w-[88%] max-w-sm h-full walnut-panel border-y-0 border-r-0 p-4 flex flex-col gap-4 overflow-y-auto antique-scroll animate-fade-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <span className="font-serif font-bold text-lg text-parchment flex items-center gap-2">
-                <Users className="w-5 h-5 text-antique-gold" />
-                참여 탐정단 ({roomState.players.length}명)
+                <Settings className="w-5 h-5 text-antique-gold" />
+                사무소 설정
               </span>
               <button
                 type="button"
                 onClick={() => setMobilePlayersOpen(false)}
                 className="p-1.5 rounded hover:bg-white/10 text-parchment/80 hover:text-parchment transition"
-                aria-label="탐정단 닫기"
+                aria-label="설정 닫기"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <PlayerSidebar
-              players={roomState.players}
-              currentTurnPlayerId={roomState.currentTurnPlayerId}
-              myPlayerId={myPlayerId}
-              maxDeductions={roomState.settings.maxDeductionsPerRound}
-            />
+
+            {/* Sound Settings */}
+            <div className="rounded-md bg-black/30 border border-antique-gold/25 p-3 space-y-2">
+              <p className="text-xs font-serif font-bold text-antique-gold">소리 설정</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleBgmMuted()}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded border text-xs font-semibold transition ${
+                    bgmMuted
+                      ? 'border-parchment/20 bg-white/5 text-parchment/55'
+                      : 'border-antique-gold/60 bg-antique-gold/20 text-parchment'
+                  }`}
+                >
+                  <Music className="w-4 h-4 shrink-0" />
+                  BGM {bgmMuted ? '꺼짐' : '켜짐'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSoundMuted()}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded border text-xs font-semibold transition ${
+                    soundMuted
+                      ? 'border-parchment/20 bg-white/5 text-parchment/55'
+                      : 'border-antique-gold/60 bg-antique-gold/20 text-parchment'
+                  }`}
+                >
+                  {soundMuted ? (
+                    <VolumeX className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 shrink-0" />
+                  )}
+                  효과음 {soundMuted ? '꺼짐' : '켜짐'}
+                </button>
+              </div>
+            </div>
+
+            {/* Invite Share */}
+            <div className="rounded-md bg-black/30 border border-antique-gold/25 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-serif font-bold text-antique-gold">초대 코드</span>
+                <span className="font-serif font-bold tracking-[0.2em] text-parchment">
+                  {roomState.roomCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleShareInvite()}
+                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded text-xs font-bold transition ${
+                  linkCopied
+                    ? 'bg-forest-green text-parchment'
+                    : 'bg-antique-gold text-walnut hover:brightness-110'
+                }`}
+              >
+                {linkCopied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+                {linkCopied ? '초대 링크 복사됨' : canNativeShare ? '친구에게 공유하기' : '초대 링크 복사'}
+              </button>
+            </div>
+
+            {/* Detective Roster */}
+            <div className="space-y-2">
+              <p className="text-xs font-serif font-bold text-antique-gold flex items-center gap-1.5">
+                <Users className="w-4 h-4" />
+                참여 탐정단 ({roomState.players.length}명)
+              </p>
+              <PlayerSidebar
+                players={roomState.players}
+                currentTurnPlayerId={roomState.currentTurnPlayerId}
+                myPlayerId={myPlayerId}
+                maxDeductions={roomState.settings.maxDeductionsPerRound}
+              />
+            </div>
           </div>
         </div>
       )}

@@ -40,9 +40,9 @@ export function registerSocketHandlers(
         return;
       }
 
-      const { roomCode, playerId, state } = outcome.data;
+      const { roomCode, playerId, reconnectToken, state } = outcome.data;
       socket.join(roomCode);
-      safeAck(callback, { ok: true, data: { roomCode, playerId } });
+      safeAck(callback, { ok: true, data: { roomCode, playerId, reconnectToken } });
       io.to(roomCode).emit('room:state', state);
     });
 
@@ -53,10 +53,38 @@ export function registerSocketHandlers(
         return;
       }
 
-      const { roomCode, playerId, state } = outcome.data;
+      const { roomCode, playerId, reconnectToken, state } = outcome.data;
       socket.join(roomCode);
-      safeAck(callback, { ok: true, data: { roomCode, playerId } });
+      safeAck(callback, { ok: true, data: { roomCode, playerId, reconnectToken } });
       io.to(roomCode).emit('room:state', state);
+    });
+
+    socket.on('room:reconnect', (payload, callback) => {
+      const outcome = roomManager.reconnectRoom(socket.id, payload);
+      if (!outcome.ok) {
+        safeAck(callback, { ok: false, error: outcome.error });
+        return;
+      }
+
+      const {
+        roomCode,
+        playerId,
+        reconnectToken,
+        state,
+        secretEntries,
+        truthReveal,
+      } = outcome.data;
+      socket.join(roomCode);
+      safeAck(callback, {
+        ok: true,
+        data: { roomCode, playerId, reconnectToken, secretEntries, truthReveal },
+      });
+      io.to(roomCode).emit('room:state', state);
+    });
+
+    socket.on('room:leave', (callback) => {
+      roomManager.leaveRoom(socket.id);
+      safeAck(callback, { ok: true });
     });
 
     socket.on('room:updateSettings', (payload, callback) => {
