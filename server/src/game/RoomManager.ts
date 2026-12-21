@@ -22,7 +22,6 @@ import type {
 } from '../../../shared/types.js';
 import {
   DEFAULT_ROOM_SETTINGS,
-  HINT_PENALTY,
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
   READING_TIME_SECONDS,
@@ -127,6 +126,7 @@ interface InternalRoom {
   secretNotices: SecretNotice[];
   solvedOrder: string[];
   revealedHints: string[];
+  hintReadyPlayerIds: string[];
   lies: LieDisclosureEntry[];
 }
 
@@ -326,6 +326,7 @@ export class RoomManager {
       secretNotices: room.secretNotices.map((notice) => ({ ...notice })),
       solvedOrder: [...room.solvedOrder],
       revealedHints: [...room.revealedHints],
+      hintReadyPlayerIds: [...room.hintReadyPlayerIds],
       totalTruthPoints: room.currentCase
         ? room.currentCase.requiredTruthPoints.length
         : 0,
@@ -359,6 +360,30 @@ export class RoomManager {
     }
     room.readingEndsAt = null;
     room.readingReadyPlayerIds = [];
+  }
+
+  private checkHintConsensus(room: InternalRoom): void {
+    if (
+      room.phase !== 'IN_GAME' ||
+      !room.currentCase ||
+      room.revealedHints.length >= 1
+    ) {
+      return;
+    }
+    const activeHumans = room.players.filter(
+      (p) => p.isConnected && !p.isBot && p.status === 'ACTIVE'
+    );
+    if (activeHumans.length === 0) return;
+
+    const allAgreed = activeHumans.every((p) =>
+      room.hintReadyPlayerIds.includes(p.id)
+    );
+    if (!allAgreed) return;
+
+    const nextHint = room.currentCase.requiredTruthPoints[0];
+    if (!nextHint) return;
+    room.revealedHints.push(nextHint);
+    room.hintReadyPlayerIds = [];
   }
 
   private areAllHumansReadingReady(room: InternalRoom): boolean {
@@ -816,6 +841,7 @@ export class RoomManager {
     room.secretNotices = [];
     room.solvedOrder = [];
     room.revealedHints = [];
+    room.hintReadyPlayerIds = [];
     room.lies = [];
 
     const coinReset = getCoinsForRound(room.settings.coinPolicy, isFirstRound);
@@ -980,6 +1006,7 @@ export class RoomManager {
       secretNotices: [],
       solvedOrder: [],
       revealedHints: [],
+      hintReadyPlayerIds: [],
       lies: [],
     };
 
@@ -1759,6 +1786,7 @@ export class RoomManager {
         }
       }
 
+      this.checkHintConsensus(room);
       this.emitState(room);
 
       return {
@@ -1880,6 +1908,9 @@ export class RoomManager {
 
     player.status = 'EXHAUSTED';
     player.deductionsLeft = 0;
+    room.hintReadyPlayerIds = room.hintReadyPlayerIds.filter(
+      (id) => id !== player.id
+    );
 
     const endReason = this.checkRoundEndReason(room);
     if (endReason) {
@@ -1888,6 +1919,8 @@ export class RoomManager {
       this.events.onRoundEnded(room.roomCode, roundEnd);
       return { ok: true, data: { roomCode: room.roomCode } };
     }
+
+    this.checkHintConsensus(room);
 
     if (room.currentTurnPlayerId === player.id) {
       if (room.isJudging) {
@@ -1903,7 +1936,7 @@ export class RoomManager {
 
   public revealHint(
     socketId: string
-  ): ActionResult<{ roomCode: string; hint: string; penalty: number }> {
+  ): ActionResult<{ roomCode: string; revealed: boolean }> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
     const { room, player } = ctx;
@@ -1914,11 +1947,14 @@ export class RoomManager {
     if (room.readingEndsAt !== null) {
       return { ok: false, error: '사건을 읽는 시간에는 힌트를 열 수 없습니다.' };
     }
+    if (player.isBot) {
+      return { ok: false, error: '봇은 힌트 동의에 참여할 수 없습니다.' };
+    }
     if (player.status !== 'ACTIVE') {
       return { ok: false, error: '현재 힌트를 요청할 수 없는 상태입니다.' };
     }
-    if (player.revealedHints.length >= 1) {
-      return { ok: false, error: '이미 이번 라운드의 힌트를 확인했습니다.' };
+    if (room.revealedHints.length >= 1) {
+      return { ok: false, error: '이번 라운드의 공통 힌트는 이미 공개되었습니다.' };
     }
 
     const totalWrongDeductions = room.players.reduce(
@@ -1933,15 +1969,16 @@ export class RoomManager {
       };
     }
 
-    const nextHint = room.currentCase.requiredTruthPoints[0];
-    if (!nextHint) {
-      return { ok: false, error: '공개할 수 있는 힌트가 없습니다.' };
+    if (!room.hintReadyPlayerIds.includes(player.id)) {
+      room.hintReadyPlayerIds.push(player.id);
     }
 
-    player.revealedHints.push(nextHint);
+    this.checkHintConsensus(room);
+    const revealed = room.revealedHints.length > 0;
+    this.emitState(room);
     return {
       ok: true,
-      data: { roomCode: room.roomCode, hint: nextHint, penalty: HINT_PENALTY },
+      data: { roomCode: room.roomCode, revealed },
     };
   }
 
@@ -2360,6 +2397,7 @@ export class RoomManager {
     room.secretNotices = [];
     room.solvedOrder = [];
     room.revealedHints = [];
+    room.hintReadyPlayerIds = [];
     room.lies = [];
 
     // Drop players who disconnected during the previous match
@@ -2439,6 +2477,9 @@ export class RoomManager {
     }
 
     if (room.phase === 'IN_GAME') {
+      room.hintReadyPlayerIds = room.hintReadyPlayerIds.filter(
+        (id) => id !== player.id
+      );
       const endReason = this.checkRoundEndReason(room);
       if (endReason) {
         const roundEnd = this.finalizeRound(room, endReason);
@@ -2446,6 +2487,7 @@ export class RoomManager {
         this.events.onRoundEnded(room.roomCode, roundEnd);
         return;
       }
+      this.checkHintConsensus(room);
 
       if (room.currentTurnPlayerId === player.id) {
         if (room.readingEndsAt !== null) {

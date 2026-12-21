@@ -10,6 +10,15 @@ import {
 } from 'lucide-react';
 import { WRONG_DEDUCTION_PENALTY, type DeductionResult } from '@shared/types';
 
+interface DeductionHistoryItem {
+  id: string;
+  answer: string;
+  submittedAt: number;
+  isCorrect?: boolean;
+  feedback?: string;
+  matchedPoints?: string[];
+}
+
 interface DeductionModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -40,6 +49,7 @@ export function DeductionModal({
   onClearFeedback,
 }: DeductionModalProps) {
   const draftKey = `tsq-deduction-draft-${roomCode}-r${currentRound}`;
+  const historyKey = `tsq-deduction-history-${roomCode}-r${currentRound}`;
   const [answer, setAnswer] = useState(() => {
     try {
       return window.localStorage.getItem(draftKey) ?? '';
@@ -47,19 +57,71 @@ export function DeductionModal({
       return '';
     }
   });
+  const [history, setHistory] = useState<DeductionHistoryItem[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(historyKey);
+      return raw ? (JSON.parse(raw) as DeductionHistoryItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const myResult = lastResult && lastResult.playerId === myPlayerId ? lastResult : null;
 
-  // Sync draft when roomCode or round changes
+  const persistHistory = (next: DeductionHistoryItem[]) => {
+    setHistory(next);
+    try {
+      window.localStorage.setItem(historyKey, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  // Sync draft & history when roomCode or round changes
   useEffect(() => {
     try {
       setAnswer(window.localStorage.getItem(draftKey) ?? '');
     } catch {
       setAnswer('');
     }
-  }, [draftKey]);
+    try {
+      const raw = window.localStorage.getItem(historyKey);
+      setHistory(raw ? (JSON.parse(raw) as DeductionHistoryItem[]) : []);
+    } catch {
+      setHistory([]);
+    }
+  }, [draftKey, historyKey]);
+
+  // Attach latest verdict feedback to the most recent pending history item
+  useEffect(() => {
+    if (!myResult) return;
+    setHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const lastIdx = prev.length - 1;
+      const target = prev[lastIdx];
+      if (
+        target.isCorrect !== undefined &&
+        target.feedback === myResult.feedback
+      ) {
+        return prev;
+      }
+      const updated = [...prev];
+      updated[lastIdx] = {
+        ...target,
+        isCorrect: myResult.isCorrect,
+        feedback: myResult.feedback,
+        matchedPoints: myResult.matchedPoints,
+      };
+      try {
+        window.localStorage.setItem(historyKey, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  }, [myResult, historyKey]);
 
   useEffect(() => {
     if (isOpen) {
@@ -106,6 +168,14 @@ export function DeductionModal({
     if (!res.ok && res.error) {
       setLocalError(res.error);
     } else if (res.ok) {
+      persistHistory([
+        ...history,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          answer: trimmed,
+          submittedAt: Date.now(),
+        },
+      ]);
       setAnswer('');
       try {
         window.localStorage.removeItem(draftKey);
@@ -302,6 +372,60 @@ export function DeductionModal({
             >
               관전 모드로 이동
             </button>
+          </div>
+        )}
+        {/* Previous Deduction Attempts History */}
+        {history.length > 0 && (
+          <div className="mt-5 pt-4 border-t border-ink/15 space-y-2.5">
+            <p className="font-serif text-sm font-bold text-ink/80">
+              이번 라운드 내 진상 선언 기록 ({history.length}회)
+            </p>
+            <div className="space-y-2 max-h-48 overflow-y-auto antique-scroll pr-1">
+              {[...history].reverse().map((item, idx) => {
+                const attemptNo = history.length - idx;
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-md p-3 border text-xs sm:text-sm space-y-1 ${
+                      item.isCorrect === true
+                        ? 'bg-forest-green/10 border-forest-green/45'
+                        : item.isCorrect === false
+                        ? 'bg-burgundy/5 border-burgundy/35'
+                        : 'bg-[#EDE2C6]/65 border-ink/15'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-serif font-bold text-ink/80">
+                        {attemptNo}차 선언
+                      </span>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          item.isCorrect === true
+                            ? 'bg-forest-green text-parchment'
+                            : item.isCorrect === false
+                            ? 'bg-burgundy text-parchment'
+                            : 'bg-antique-gold/25 text-[#6d4f0a]'
+                        }`}
+                      >
+                        {item.isCorrect === true
+                          ? '정답'
+                          : item.isCorrect === false
+                          ? '오답'
+                          : '판정 대기'}
+                      </span>
+                    </div>
+                    <p className="text-ink leading-relaxed whitespace-pre-wrap break-words">
+                      {item.answer}
+                    </p>
+                    {item.feedback && (
+                      <p className="text-xs text-ink/70 pt-1 border-t border-ink/10">
+                        {item.feedback}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

@@ -241,11 +241,6 @@ export function registerSocketHandlers(
         safeAck(callback, { ok: false, error: outcome.error });
         return;
       }
-      // Private hint: send strictly to the requesting player socket only.
-      socket.emit('round:hintReveal', {
-        hint: outcome.data.hint,
-        penalty: outcome.data.penalty,
-      });
       safeAck(callback, { ok: true });
     });
 

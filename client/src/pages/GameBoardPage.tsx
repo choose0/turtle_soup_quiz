@@ -356,7 +356,16 @@ export function GameBoardPage({
     (sum, p) => sum + p.wrongDeductionsThisRound,
     0
   );
-  const revealedHints = myHints;
+  const activeHumans = roomState.players.filter(
+    (p) => p.isConnected && !p.isBot && p.status === 'ACTIVE'
+  );
+  const hintReadyIds = roomState.hintReadyPlayerIds ?? [];
+  const hintReadyCount = hintReadyIds.filter((id) =>
+    activeHumans.some((p) => p.id === id)
+  ).length;
+  const activeHumanCount = Math.max(1, activeHumans.length);
+  const isMeHintReady = Boolean(myPlayerId && hintReadyIds.includes(myPlayerId));
+  const revealedHints = roomState.revealedHints ?? [];
   const hasRevealedHint = revealedHints.length > 0;
   const isHintUnlocked =
     !isReading &&
@@ -364,10 +373,12 @@ export function GameBoardPage({
     (publicQA.length >= 6 || totalWrongDeductions >= 2);
 
   const handleRevealHintClick = async () => {
-    if (!isHintUnlocked || revealingHint) return;
-    const confirmed = window.confirm(
-      '나에게만 보이는 핵심 힌트 하나를 열람할까요?\n(이번 라운드 정답 시 -10pt 감점, 최저 10pt 보장)'
-    );
+    if (!isHintUnlocked || isMeHintReady || revealingHint) return;
+    const msg =
+      activeHumanCount <= 1
+        ? '사건의 핵심 힌트 하나를 공개할까요? (감점 없음)'
+        : `공통 힌트 공개에 동의할까요? 현재 활동 중인 탐정 전원(${activeHumanCount}명)이 동의하면 모두에게 공개됩니다. (감점 없음)`;
+    const confirmed = window.confirm(msg);
     if (!confirmed) return;
     setRevealingHint(true);
     const res = await onRevealHint();
@@ -598,7 +609,7 @@ export function GameBoardPage({
           <div className="mt-4 rounded-md border border-antique-gold/65 bg-antique-gold/15 px-4 py-3 animate-fade-up">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#7a5a0d] mb-1">
               <Lightbulb className="w-4 h-4 text-antique-gold" />
-              나에게만 공개된 핵심 힌트 (-10pt)
+              공개된 핵심 힌트
             </div>
             <ul className="space-y-1 text-sm sm:text-base text-ink/90 font-medium leading-snug">
               {revealedHints.map((hint, idx) => (
@@ -619,28 +630,34 @@ export function GameBoardPage({
                 hasRevealedHint ? (
                   <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-antique-gold/45 bg-antique-gold/15 text-[#7a5a0d] text-xs sm:text-sm font-semibold">
                     <Lightbulb className="w-4 h-4" />
-                    힌트 열람됨 (-10pt)
+                    힌트 공개됨
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={handleRevealHintClick}
-                    disabled={!isHintUnlocked || revealingHint}
+                    disabled={!isHintUnlocked || isMeHintReady || revealingHint}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border text-xs sm:text-sm font-bold transition ${
-                      isHintUnlocked
+                      isHintUnlocked && !isMeHintReady
                         ? 'border-antique-gold bg-antique-gold/25 text-[#5c4308] hover:bg-antique-gold/35 active:scale-[0.98]'
+                        : isMeHintReady
+                        ? 'border-forest-green/45 bg-forest-green/15 text-forest-green cursor-default'
                         : 'border-ink/20 bg-walnut/[0.05] text-ink/45 cursor-not-allowed'
                     }`}
                     title={
                       isHintUnlocked
-                        ? '나에게만 핵심 진상 요소 하나를 공개합니다 (정답 시 -10pt)'
+                        ? '활동 중인 탐정 전원이 동의하면 핵심 진상 요소 하나가 모두에게 공개됩니다'
                         : `공개 질문 6개(현재 ${publicQA.length}개) 또는 진상 오답 2회(현재 ${totalWrongDeductions}회) 후 열립니다`
                     }
                   >
                     <Lightbulb className="w-4 h-4" />
-                    {isHintUnlocked
-                      ? '힌트 (-10pt)'
-                      : `힌트 (${Math.max(0, 6 - publicQA.length)}질문 남음)`}
+                    {!isHintUnlocked
+                      ? `힌트 (${Math.max(0, 6 - publicQA.length)}질문 남음)`
+                      : isMeHintReady
+                      ? `동의 완료 (${hintReadyCount}/${activeHumanCount})`
+                      : activeHumanCount <= 1
+                      ? '힌트 공개'
+                      : `힌트 동의 (${hintReadyCount}/${activeHumanCount})`}
                   </button>
                 )
               )}
