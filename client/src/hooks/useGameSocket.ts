@@ -106,6 +106,7 @@ export function useGameSocket() {
   const [publicQA, setPublicQA] = useState<QAEntry[]>([]);
   const [secretNotices, setSecretNotices] = useState<SecretNotice[]>([]);
   const [secretEntries, setSecretEntries] = useState<QAEntry[]>([]);
+  const [myHints, setMyHints] = useState<string[]>([]);
   const [myTruthReveal, setMyTruthReveal] = useState<TruthRevealPayload | null>(null);
   const [roundEnd, setRoundEnd] = useState<RoundEndPayload | null>(null);
   const [gameFinished, setGameFinished] = useState<GameFinishedPayload | null>(null);
@@ -181,6 +182,9 @@ export function useGameSocket() {
           if (res.ok && res.data) {
             setMyPlayerId(res.data.playerId);
             setSecretEntries(dedupeById(res.data.secretEntries));
+            if (Array.isArray(res.data.myHints)) {
+              setMyHints(res.data.myHints);
+            }
             if (res.data.truthReveal) {
               setMyTruthReveal(res.data.truthReveal);
             }
@@ -209,6 +213,7 @@ export function useGameSocket() {
       if (state.phase === 'LOBBY') {
         lastRoundRef.current = 0;
         setSecretEntries([]);
+        setMyHints([]);
         setMyTruthReveal(null);
         setRoundEnd(null);
         setGameFinished(null);
@@ -216,6 +221,7 @@ export function useGameSocket() {
       } else if (state.phase === 'IN_GAME' && state.currentRound !== lastRoundRef.current) {
         lastRoundRef.current = state.currentRound;
         setSecretEntries([]);
+        setMyHints([]);
         setMyTruthReveal(null);
         setRoundEnd(null);
         setLastDeductionResult(null);
@@ -240,6 +246,10 @@ export function useGameSocket() {
 
     const handleTruthReveal = (payload: TruthRevealPayload) => {
       setMyTruthReveal(payload);
+    };
+
+    const handleHintReveal = (payload: { hint: string; penalty: number }) => {
+      setMyHints((prev) => (prev.includes(payload.hint) ? prev : [...prev, payload.hint]));
     };
 
     const handleReaction = (payload: SpectatorReactionPayload) => {
@@ -273,6 +283,7 @@ export function useGameSocket() {
     socket.on('qa:secretEntry', handleSecretEntry);
     socket.on('deduction:result', handleDeductionResult);
     socket.on('spectator:truthReveal', handleTruthReveal);
+    socket.on('round:hintReveal', handleHintReveal);
     socket.on('spectator:reaction', handleReaction);
     socket.on('round:ended', handleRoundEnded);
     socket.on('game:finished', handleGameFinished);
@@ -287,6 +298,7 @@ export function useGameSocket() {
       socket.off('qa:secretEntry', handleSecretEntry);
       socket.off('deduction:result', handleDeductionResult);
       socket.off('spectator:truthReveal', handleTruthReveal);
+      socket.off('round:hintReveal', handleHintReveal);
       socket.off('spectator:reaction', handleReaction);
       socket.off('round:ended', handleRoundEnded);
       socket.off('game:finished', handleGameFinished);
@@ -581,6 +593,7 @@ export function useGameSocket() {
     setPublicQA([]);
     setSecretNotices([]);
     setSecretEntries([]);
+    setMyHints([]);
     setMyTruthReveal(null);
     setRoundEnd(null);
     setGameFinished(null);
@@ -597,6 +610,7 @@ export function useGameSocket() {
     publicQA,
     secretNotices,
     secretEntries,
+    myHints,
     myTruthReveal,
     roundEnd,
     gameFinished,

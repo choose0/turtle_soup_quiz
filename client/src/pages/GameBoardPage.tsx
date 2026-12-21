@@ -69,6 +69,7 @@ interface GameBoardPageProps {
   publicQA: QAEntry[];
   secretNotices: SecretNotice[];
   secretEntries: QAEntry[];
+  myHints: string[];
   myTruthReveal: TruthRevealPayload | null;
   lastDeductionResult: DeductionResult | null;
   onAskQuestion: (text: string, isSecret: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -121,6 +122,7 @@ export function GameBoardPage({
   publicQA,
   secretNotices,
   secretEntries,
+  myHints,
   myTruthReveal,
   lastDeductionResult,
   onAskQuestion,
@@ -354,7 +356,7 @@ export function GameBoardPage({
     (sum, p) => sum + p.wrongDeductionsThisRound,
     0
   );
-  const revealedHints = roomState.revealedHints ?? [];
+  const revealedHints = myHints;
   const hasRevealedHint = revealedHints.length > 0;
   const isHintUnlocked =
     !isReading &&
@@ -364,7 +366,7 @@ export function GameBoardPage({
   const handleRevealHintClick = async () => {
     if (!isHintUnlocked || revealingHint) return;
     const confirmed = window.confirm(
-      '사건의 핵심 요소 하나를 모든 탐정에게 힌트로 공개할까요?'
+      '나에게만 보이는 핵심 힌트 하나를 열람할까요?\n(이번 라운드 정답 시 -10pt 감점, 최저 10pt 보장)'
     );
     if (!confirmed) return;
     setRevealingHint(true);
@@ -596,7 +598,7 @@ export function GameBoardPage({
           <div className="mt-4 rounded-md border border-antique-gold/65 bg-antique-gold/15 px-4 py-3 animate-fade-up">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#7a5a0d] mb-1">
               <Lightbulb className="w-4 h-4 text-antique-gold" />
-              공개된 핵심 힌트
+              나에게만 공개된 핵심 힌트 (-10pt)
             </div>
             <ul className="space-y-1 text-sm sm:text-base text-ink/90 font-medium leading-snug">
               {revealedHints.map((hint, idx) => (
@@ -617,7 +619,7 @@ export function GameBoardPage({
                 hasRevealedHint ? (
                   <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-antique-gold/45 bg-antique-gold/15 text-[#7a5a0d] text-xs sm:text-sm font-semibold">
                     <Lightbulb className="w-4 h-4" />
-                    힌트 공개됨
+                    힌트 열람됨 (-10pt)
                   </span>
                 ) : (
                   <button
@@ -631,13 +633,13 @@ export function GameBoardPage({
                     }`}
                     title={
                       isHintUnlocked
-                        ? '핵심 진상 요소 하나를 전원에게 힌트로 공개합니다'
+                        ? '나에게만 핵심 진상 요소 하나를 공개합니다 (정답 시 -10pt)'
                         : `공개 질문 6개(현재 ${publicQA.length}개) 또는 진상 오답 2회(현재 ${totalWrongDeductions}회) 후 열립니다`
                     }
                   >
                     <Lightbulb className="w-4 h-4" />
                     {isHintUnlocked
-                      ? '힌트'
+                      ? '힌트 (-10pt)'
                       : `힌트 (${Math.max(0, 6 - publicQA.length)}질문 남음)`}
                   </button>
                 )

@@ -22,6 +22,7 @@ import type {
 } from '../../../shared/types.js';
 import {
   DEFAULT_ROOM_SETTINGS,
+  HINT_PENALTY,
   MAX_PLAYERS,
   MIN_PLAYERS_MULTIPLAYER,
   READING_TIME_SECONDS,
@@ -88,6 +89,7 @@ interface InternalPlayer extends PlayerState {
   socketId: string;
   reconnectToken: string;
   secretEntries: QAEntry[];
+  revealedHints: string[];
   disconnectTimer: NodeJS.Timeout | null;
   roundsSolved: number;
   firstPlaceCount: number;
@@ -653,6 +655,7 @@ export class RoomManager {
         solveRank: p.solveRank,
         basePoints: caseItem.basePoints,
         wrongDeductions: p.wrongDeductionsThisRound,
+        usedHint: p.revealedHints.length > 0,
         unusedCoins: p.hintCoins,
         previousTotalScore,
       });
@@ -825,6 +828,7 @@ export class RoomManager {
       player.solveRank = null;
       player.solvedAt = null;
       player.secretEntries = [];
+      player.revealedHints = [];
       if (coinReset !== null) {
         player.hintCoins = coinReset;
       }
@@ -899,6 +903,7 @@ export class RoomManager {
       socketId,
       reconnectToken,
       secretEntries: [],
+      revealedHints: [],
       disconnectTimer: null,
       nickname,
       isHost: true,
@@ -924,6 +929,7 @@ export class RoomManager {
         socketId: `bot-socket-${roomCode}`,
         reconnectToken: '',
         secretEntries: [],
+        revealedHints: [],
         disconnectTimer: null,
         nickname: '왓슨 봇',
         isHost: false,
@@ -1045,6 +1051,7 @@ export class RoomManager {
       socketId,
       reconnectToken,
       secretEntries: [],
+      revealedHints: [],
       disconnectTimer: null,
       nickname,
       isHost: false,
@@ -1084,6 +1091,7 @@ export class RoomManager {
     reconnectToken: string;
     state: RoomState;
     secretEntries: QAEntry[];
+    myHints: string[];
     truthReveal?: TruthRevealPayload;
   }> {
     const roomCode = normalizeRoomCode(payload?.roomCode);
@@ -1144,6 +1152,7 @@ export class RoomManager {
         reconnectToken: player.reconnectToken,
         state: this.buildPublicRoomState(room),
         secretEntries: player.secretEntries.map((entry) => ({ ...entry })),
+        myHints: [...player.revealedHints],
         truthReveal,
       },
     };
@@ -1251,6 +1260,7 @@ export class RoomManager {
       socketId: `bot-socket-${botId}`,
       reconnectToken: '',
       secretEntries: [],
+      revealedHints: [],
       disconnectTimer: null,
       nickname: botName,
       isHost: false,
@@ -1698,6 +1708,7 @@ export class RoomManager {
           solveRank,
           basePoints: activeCase.basePoints,
           wrongDeductions: player.wrongDeductionsThisRound,
+          usedHint: player.revealedHints.length > 0,
           unusedCoins: player.hintCoins,
           previousTotalScore: player.score,
         });
@@ -1890,7 +1901,9 @@ export class RoomManager {
     return { ok: true, data: { roomCode: room.roomCode } };
   }
 
-  public revealHint(socketId: string): ActionResult<{ roomCode: string }> {
+  public revealHint(
+    socketId: string
+  ): ActionResult<{ roomCode: string; hint: string; penalty: number }> {
     const ctx = this.getContext(socketId);
     if (!ctx) return { ok: false, error: '입장한 방이 없습니다.' };
     const { room, player } = ctx;
@@ -1904,8 +1917,8 @@ export class RoomManager {
     if (player.status !== 'ACTIVE') {
       return { ok: false, error: '현재 힌트를 요청할 수 없는 상태입니다.' };
     }
-    if (room.revealedHints.length >= 1) {
-      return { ok: false, error: '이번 라운드의 힌트는 이미 공개되었습니다.' };
+    if (player.revealedHints.length >= 1) {
+      return { ok: false, error: '이미 이번 라운드의 힌트를 확인했습니다.' };
     }
 
     const totalWrongDeductions = room.players.reduce(
@@ -1920,16 +1933,16 @@ export class RoomManager {
       };
     }
 
-    const nextHint = room.currentCase.requiredTruthPoints.find(
-      (pt) => !room.revealedHints.includes(pt)
-    );
+    const nextHint = room.currentCase.requiredTruthPoints[0];
     if (!nextHint) {
       return { ok: false, error: '공개할 수 있는 힌트가 없습니다.' };
     }
 
-    room.revealedHints.push(nextHint);
-    this.emitState(room);
-    return { ok: true, data: { roomCode: room.roomCode } };
+    player.revealedHints.push(nextHint);
+    return {
+      ok: true,
+      data: { roomCode: room.roomCode, hint: nextHint, penalty: HINT_PENALTY },
+    };
   }
 
   public skipReading(socketId: string): ActionResult<{ roomCode: string }> {
@@ -2164,6 +2177,7 @@ export class RoomManager {
         solveRank,
         basePoints: activeCase.basePoints,
         wrongDeductions: submitter.wrongDeductionsThisRound,
+        usedHint: submitter.revealedHints.length > 0,
         unusedCoins: submitter.hintCoins,
         previousTotalScore: submitter.score,
       });
@@ -2366,6 +2380,7 @@ export class RoomManager {
       p.solveRank = null;
       p.solvedAt = null;
       p.secretEntries = [];
+      p.revealedHints = [];
       p.roundsSolved = 0;
       p.firstPlaceCount = 0;
     }

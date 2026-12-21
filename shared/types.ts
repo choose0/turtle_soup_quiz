@@ -34,6 +34,7 @@ export const RANK_BONUS_POINTS: readonly number[] = [20, 10, 5];
 
 export const UNUSED_COIN_BONUS = 5;
 export const WRONG_DEDUCTION_PENALTY = 10;
+export const HINT_PENALTY = 10;
 export const MIN_SOLVE_POINTS = 10;
 
 export const MAX_PLAYERS = 8;
@@ -226,6 +227,8 @@ export interface RoundPlayerSummary {
   basePoints: number;
   wrongDeductions: number;
   wrongPenalty: number;
+  usedHint?: boolean;
+  hintPenalty?: number;
   rankBonus: number;
   unusedCoins: number;
   unusedCoinBonus: number;
@@ -314,6 +317,7 @@ export interface ClientToServerEvents {
         playerId: string;
         reconnectToken: string;
         secretEntries: QAEntry[];
+        myHints?: string[];
         truthReveal?: {
           caseId: string;
           title: string;
@@ -378,6 +382,7 @@ export interface ServerToClientEvents {
   }) => void;
   'spectator:reaction': (payload: SpectatorReactionPayload) => void;
   'round:ended': (payload: RoundEndPayload) => void;
+  'round:hintReveal': (payload: { hint: string; penalty: number }) => void;
   'game:finished': (payload: GameFinishedPayload) => void;
   'system:error': (payload: { message: string }) => void;
 }

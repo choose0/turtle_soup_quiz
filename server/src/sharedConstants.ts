@@ -24,6 +24,7 @@ export const RANK_BONUS_POINTS: readonly number[] = [20, 10, 5];
 
 export const UNUSED_COIN_BONUS = 5;
 export const WRONG_DEDUCTION_PENALTY = 10;
+export const HINT_PENALTY = 10;
 export const MIN_SOLVE_POINTS = 10;
 
 export const MAX_PLAYERS = 8;

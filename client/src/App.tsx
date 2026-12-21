@@ -105,6 +105,7 @@ export default function App() {
             publicQA={game.publicQA}
             secretNotices={game.secretNotices}
             secretEntries={game.secretEntries}
+            myHints={game.myHints}
             myTruthReveal={game.myTruthReveal}
             lastDeductionResult={game.lastDeductionResult}
             onAskQuestion={game.askQuestion}

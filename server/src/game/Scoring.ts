@@ -1,5 +1,6 @@
 import type { RoundPlayerSummary } from '../../../shared/types.js';
 import {
+  HINT_PENALTY,
   MIN_SOLVE_POINTS,
   RANK_BONUS_POINTS,
   UNUSED_COIN_BONUS,
@@ -13,6 +14,7 @@ export interface RoundPlayerSummaryInput {
   solveRank: number | null;
   basePoints: number;
   wrongDeductions: number;
+  usedHint?: boolean;
   unusedCoins: number;
   previousTotalScore: number;
 }
@@ -25,8 +27,8 @@ export function getRankBonus(solveRank: number | null): number {
 }
 
 /**
- * Exact PRD §3 scoring formula:
- * - Solved: max(MIN_SOLVE_POINTS, basePoints - wrongDeductions * WRONG_DEDUCTION_PENALTY)
+ * Exact scoring formula:
+ * - Solved: max(MIN_SOLVE_POINTS, basePoints - wrongDeductions * WRONG_DEDUCTION_PENALTY - hintPenalty)
  *           + rankBonus + unusedCoins * UNUSED_COIN_BONUS
  * - Not solved: 0
  */
@@ -36,6 +38,8 @@ export function calculateRoundPlayerSummary(
   const wrongDeductions = Math.max(0, Math.floor(input.wrongDeductions));
   const unusedCoins = Math.max(0, Math.floor(input.unusedCoins));
   const wrongPenalty = wrongDeductions * WRONG_DEDUCTION_PENALTY;
+  const usedHint = Boolean(input.usedHint);
+  const hintPenalty = usedHint ? HINT_PENALTY : 0;
 
   if (!input.solved) {
     return {
@@ -46,6 +50,8 @@ export function calculateRoundPlayerSummary(
       basePoints: input.basePoints,
       wrongDeductions,
       wrongPenalty,
+      usedHint,
+      hintPenalty,
       rankBonus: 0,
       unusedCoins,
       unusedCoinBonus: 0,
@@ -56,7 +62,7 @@ export function calculateRoundPlayerSummary(
 
   const adjustedBase = Math.max(
     MIN_SOLVE_POINTS,
-    input.basePoints - wrongPenalty
+    input.basePoints - wrongPenalty - hintPenalty
   );
   const rankBonus = getRankBonus(input.solveRank);
   const unusedCoinBonus = unusedCoins * UNUSED_COIN_BONUS;
@@ -70,6 +76,8 @@ export function calculateRoundPlayerSummary(
     basePoints: input.basePoints,
     wrongDeductions,
     wrongPenalty,
+    usedHint,
+    hintPenalty,
     rankBonus,
     unusedCoins,
     unusedCoinBonus,

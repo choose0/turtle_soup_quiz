@@ -72,12 +72,20 @@ export function registerSocketHandlers(
         reconnectToken,
         state,
         secretEntries,
+        myHints,
         truthReveal,
       } = outcome.data;
       socket.join(roomCode);
       safeAck(callback, {
         ok: true,
-        data: { roomCode, playerId, reconnectToken, secretEntries, truthReveal },
+        data: {
+          roomCode,
+          playerId,
+          reconnectToken,
+          secretEntries,
+          myHints,
+          truthReveal,
+        },
       });
       io.to(roomCode).emit('room:state', state);
     });
@@ -233,6 +241,11 @@ export function registerSocketHandlers(
         safeAck(callback, { ok: false, error: outcome.error });
         return;
       }
+      // Private hint: send strictly to the requesting player socket only.
+      socket.emit('round:hintReveal', {
+        hint: outcome.data.hint,
+        penalty: outcome.data.penalty,
+      });
       safeAck(callback, { ok: true });
     });
 
